@@ -1,0 +1,181 @@
+package org.telegram.ui.Music;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.formatPluralString;
+import static org.telegram.messenger.LocaleController.formatString;
+import static org.telegram.messenger.LocaleController.getString;
+
+import android.content.Context;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.MusicJournal;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.Components.LayoutHelper;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+
+/** Musigram: the diary, what was played and when, with the songs played most of all on top. */
+public class MusicJournalFragment extends MusicFragment {
+
+    private static final int PAGE = 100, TOP = 5;
+
+    private ImageView backButton, clearButton;
+    private TextView title;
+    private final ArrayList<MusicJournal.Entry> entries = new ArrayList<>();
+    private final ArrayList<MusicJournal.Stats> top = new ArrayList<>();
+    private boolean loading, loaded, hasMore;
+
+    @Override
+    protected void createContent(Context context) {
+        final LinearLayout bar = new LinearLayout(context);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(4), 0, dp(4), 0);
+        backButton = MusicUi.button(context, R.drawable.musigram_back, R.string.MusigramBack, this::finishFragment);
+        bar.addView(backButton, LayoutHelper.createLinear(48, 48));
+        title = MusicUi.label(context, 20, true);
+        title.setText(getString(R.string.MusigramJournal));
+        bar.addView(title, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 8, 0, 0, 0));
+        clearButton = MusicUi.button(context, R.drawable.msg_delete, R.string.MusigramJournalClear, this::askClear);
+        clearButton.setVisibility(View.GONE);
+        bar.addView(clearButton, LayoutHelper.createLinear(48, 48));
+        header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56));
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        reload();
+    }
+
+    private void reload() {
+        MusicJournal.loadStats(currentAccount, stats -> {
+            top.clear();
+            for (int i = 0; i < Math.min(TOP, stats.size()); i++) {
+                if (stats.get(i).plays > 1) {
+                    top.add(stats.get(i));
+                }
+            }
+            updateList();
+        });
+        load(true);
+    }
+
+    private void load(boolean first) {
+        if (loading || !first && !hasMore) {
+            return;
+        }
+        loading = true;
+        MusicJournal.load(currentAccount, first ? 0 : entries.get(entries.size() - 1).id, PAGE, page -> {
+            loading = false;
+            loaded = true;
+            if (first) {
+                entries.clear();
+            }
+            entries.addAll(page);
+            hasMore = page.size() == PAGE;
+            if (clearButton != null) {
+                clearButton.setVisibility(entries.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+            updateList();
+        });
+    }
+
+    @Override
+    protected void onListEnd() {
+        load(false);
+    }
+
+    @Override
+    protected void updateColors() {
+        super.updateColors();
+        title.setTextColor(MusicUi.text());
+        MusicUi.tint(backButton, MusicUi.text());
+        MusicUi.tint(clearButton, MusicUi.text());
+    }
+
+    @Override
+    protected ArrayList<MusicListView.Item> buildItems() {
+        final ArrayList<MusicListView.Item> items = new ArrayList<>();
+        if (entries.isEmpty()) {
+            items.add(loaded ? MusicListView.Item.text(getString(R.string.MusigramJournalEmpty)) : MusicListView.Item.loading());
+            return items;
+        }
+        int group = 1;
+        if (!top.isEmpty()) {
+            items.add(MusicListView.Item.header(group, getString(R.string.MusigramJournalTop)));
+            for (MusicJournal.Stats stats : top) {
+                items.add(item(group, stats.last, formatString(R.string.MusigramJournalPlays, formatPluralString("MusigramTimes", stats.plays), LocaleController.formatDuration((int) (stats.listened / 1000)))));
+            }
+            items.add(MusicListView.Item.space(12));
+        }
+        int shownDay = 0;
+        final Calendar calendar = Calendar.getInstance();
+        for (MusicJournal.Entry entry : entries) {
+            calendar.setTimeInMillis(entry.started);
+            final int day = calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR);
+            if (day != shownDay) {
+                if (shownDay != 0) {
+                    items.add(MusicListView.Item.space(12));
+                }
+                shownDay = day;
+                items.add(MusicListView.Item.header(++group, LocaleController.formatDateChat(entry.started / 1000)));
+            }
+            items.add(item(group, entry, describe(entry)));
+        }
+        return items;
+    }
+
+    private MusicListView.Item item(int group, MusicJournal.Entry entry, CharSequence note) {
+        final MessageObject track = music().findPlayed(entry);
+        final boolean known = music().findSong(entry.song()) != null;
+        final Runnable search = () -> presentFragment(MusicSearchFragment.ofQuery((MusicUi.artist(track) + " " + MusicUi.title(track)).trim()));
+        final ArrayList<MessageObject> single = new ArrayList<>();
+        single.add(track);
+        final MusicListView.Item item = MusicListView.Item.track(group, track,
+            known ? () -> playFrom(single, track, "journal" + currentAccount, getString(R.string.MusigramJournal)) : search,
+            known ? () -> openTrackMenu(track) : search);
+        item.text = note;
+        return item;
+    }
+
+    /** "23:40, 3:20 of 3:23, playlist" */
+    private static String describe(MusicJournal.Entry entry) {
+        final String time = LocaleController.getInstance().getFormatterDay().format(new Date(entry.started));
+        final String result;
+        if (entry.isCurrent()) {
+            result = formatString(R.string.MusigramJournalNow, time);
+        } else if (entry.end == MusicJournal.END_SKIPPED && !entry.heard) {
+            result = formatString(R.string.MusigramJournalSkipped, time, MusicUi.time(entry.position / 1000.));
+        } else {
+            result = formatString(R.string.MusigramJournalPlayed, time, MusicUi.time(entry.listened / 1000.), MusicUi.time(entry.duration / 1000.));
+        }
+        return entry.place == null ? result : formatString(R.string.MusigramJournalFrom, result, entry.place);
+    }
+
+    private void askClear() {
+        final Context context = getContext();
+        if (context == null) {
+            return;
+        }
+        final AlertDialog dialog = new AlertDialog.Builder(context)
+            .setTitle(getString(R.string.MusigramJournalClear))
+            .setMessage(getString(R.string.MusigramJournalClearText))
+            .setPositiveButton(getString(R.string.MusigramJournalClearButton), (d, which) -> MusicJournal.clear(currentAccount, this::reload))
+            .setNegativeButton(getString(R.string.Cancel), null)
+            .create();
+        dialog.show();
+        final View button = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (button instanceof TextView) {
+            ((TextView) button).setTextColor(MusicUi.danger());
+        }
+    }
+}
