@@ -18,6 +18,7 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 
 import java.io.File;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -194,6 +195,8 @@ public class MusicController extends BaseController implements NotificationCente
             local.count = -1;
             likedList = refreshedList = null;
             likeTokens.clear();
+            profileChanges = new ArrayDeque<>();
+            refreshWanted = false;
             archived = null;
             pinned = null;
             folders = null;
@@ -1115,6 +1118,10 @@ public class MusicController extends BaseController implements NotificationCente
 
     /** The profile may have been changed in another Telegram app: asks for it again, the old list stays meanwhile. */
     public void refreshLiked() {
+        if (!profileChanges.isEmpty()) {
+            refreshWanted = true; // the server does not know of the change yet, its answer would take the heart back
+            return;
+        }
         if (!started || refreshedList != null || getLikedList().loading) {
             return;
         }
@@ -1211,6 +1218,38 @@ public class MusicController extends BaseController implements NotificationCente
     private final LongSparseArray<Integer> likeTokens = new LongSparseArray<>();
     private int lastLikeToken;
 
+    /**
+     * Changes of the profile the server has not answered to, the first one is on its way. They go one by one: a like
+     * takes several requests, and another change between them would mix up which track is the first.
+     */
+    private ArrayDeque<Utilities.Callback<Runnable>> profileChanges = new ArrayDeque<>();
+    /** The list was to be asked for again while it was being changed. */
+    private boolean refreshWanted;
+
+    /** @param change gets what to run when it is over */
+    private void changeProfile(Utilities.Callback<Runnable> change) {
+        profileChanges.add(change);
+        if (profileChanges.size() == 1) {
+            runProfileChange();
+        }
+    }
+
+    private void runProfileChange() {
+        final ArrayDeque<Utilities.Callback<Runnable>> changes = profileChanges;
+        changes.element().run(() -> {
+            if (changes != profileChanges) {
+                return; // logged out meanwhile
+            }
+            changes.remove();
+            if (!changes.isEmpty()) {
+                runProfileChange();
+            } else if (refreshWanted) {
+                refreshWanted = false;
+                refreshLiked();
+            }
+        });
+    }
+
     /** @param failed runs when the server did not take it and the heart went back */
     public void toggleLike(MessageObject track, Runnable failed) {
         final ArrayList<MessageObject> copies = likedCopies(track);
@@ -1242,22 +1281,44 @@ public class MusicController extends BaseController implements NotificationCente
                 refreshLiked(); // the list was not known when the heart was tapped
             }
         };
-        if (like) {
+        changeProfile(next -> {
+            final Utilities.Callback<Boolean> finish = success -> {
+                done.run(success);
+                next.run();
+            };
+            if (!like) {
+                sendLike(track, false, false, finish);
+                return;
+            }
+            if (!isLatest(document, token)) {
+                next.run(); // taken back before it was sent
+                return;
+            }
             loadFirstLiked((known, first) -> {
                 if (!isLatest(document, token)) {
-                    return; // taken back before it was sent
-                }
-                if (!known) {
-                    done.run(false); // without the first track the new one would take its place
+                    next.run();
+                } else if (!known) {
+                    finish.run(false); // without the first track the new one would take its place
                 } else if (first != null && first.id == document.id) {
-                    done.run(true);
+                    finish.run(true);
                 } else {
-                    sendLike(track, true, first, false, done);
+                    sendLike(track, true, false, success -> {
+                        if (!success || first == null) {
+                            finish.run(success);
+                            return;
+                        }
+                        // it is on the top now: the track that was there goes back
+                        sendMove(getLikedList().toMessageObject(first), null, false, moved -> {
+                            if (!moved) {
+                                likedVersion++;
+                                reloadLiked(); // the order on screen is not the one of the server
+                            }
+                            finish.run(true);
+                        });
+                    });
                 }
             });
-        } else {
-            sendLike(track, false, null, false, done);
-        }
+        });
     }
 
     private boolean isLatest(TLRPC.Document document, int token) {
@@ -1284,22 +1345,21 @@ public class MusicController extends BaseController implements NotificationCente
         }));
     }
 
-    /** @param after the track it goes after; null puts it to the top */
-    private void sendLike(MessageObject track, boolean like, TLRPC.Document after, boolean retried, Utilities.Callback<Boolean> done) {
+    /**
+     * A new track always goes to the top. The request has a field for the track to go after, but it is only for moving
+     * those that are in the profile: with it the server answers that all is well and does not save a new one.
+     */
+    private void sendLike(MessageObject track, boolean like, boolean retried, Utilities.Callback<Boolean> done) {
         final TLRPC.TL_account_saveMusic req = new TLRPC.TL_account_saveMusic();
         req.unsave = !like;
         req.id = inputDocument(track.getDocument());
-        if (after != null) {
-            req.flags |= 2;
-            req.after_id = inputDocument(after);
-        }
         getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (error == null) {
-                done.run(true);
+                done.run(!like || !(response instanceof TLRPC.TL_boolFalse));
             } else if (!retried && FileRefController.isFileRefError(error.text)) {
                 refreshTrack(track, fresh -> {
                     if (fresh != null) {
-                        sendLike(fresh, like, after, true, done);
+                        sendLike(fresh, like, true, done);
                     } else {
                         done.run(false);
                     }
@@ -1376,13 +1436,15 @@ public class MusicController extends BaseController implements NotificationCente
             list.updateFirstMusic();
         }
         syncLiked();
-        sendMove(moved, to == 0 ? null : list.list.get(to - 1), false, success -> {
+        final MessageObject previous = to == 0 ? null : list.list.get(to - 1);
+        changeProfile(next -> sendMove(moved, previous, false, success -> {
             if (!success) {
                 likedVersion++;
                 reloadLiked();
             }
             done.run(success);
-        });
+            next.run();
+        }));
     }
 
     private void sendMove(MessageObject track, MessageObject after, boolean retried, Utilities.Callback<Boolean> done) {
@@ -1428,7 +1490,11 @@ public class MusicController extends BaseController implements NotificationCente
     public void pinToProfile(MessageObject track, Utilities.Callback<Boolean> done) {
         final ArrayList<MessageObject> copies = likedCopies(track);
         // the copy that is there already moves up, for the song not to be in the profile twice
-        pinToProfile(copies.isEmpty() || contains(copies, track.getDocument()) ? track : copies.get(0), false, done);
+        final MessageObject pinned = copies.isEmpty() || contains(copies, track.getDocument()) ? track : copies.get(0);
+        changeProfile(next -> pinToProfile(pinned, false, success -> {
+            done.run(success);
+            next.run();
+        }));
     }
 
     private void pinToProfile(MessageObject track, boolean retried, Utilities.Callback<Boolean> done) {
