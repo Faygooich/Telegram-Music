@@ -1,0 +1,11 @@
+name: 💡 Идея / Feature request
+description: Чего не хватает в Musigram / What is missing in Musigram
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Что добавить или изменить / What to add or change
+      description: И зачем это тебе, в какой ситуации пригодится. / And when it would help you.
+    validations:
+      required: true

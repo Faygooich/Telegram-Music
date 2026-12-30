@@ -1,0 +1,30 @@
+name: 🐞 Ошибка / Bug
+description: Что-то сломалось или работает не так / Something is broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues видны всем: не публикуй номер телефона, коды входа и ключи API.
+        Issues are public: don't post your phone number, login codes or API keys.
+  - type: textarea
+    id: what
+    attributes:
+      label: Что случилось / What happened
+      description: Что ты делал, чего ждал и что вышло. Можно приложить скриншот или видео. / Steps, expected and actual result; screenshots are welcome.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия Musigram / Musigram version
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Телефон и версия Android / Phone and Android version
+      placeholder: Pixel 8, Android 16
+    validations:
+      required: true
