@@ -283,4 +283,6 @@
     <string name="MusigramFolderDiscard">Не сохранять</string>
     <string name="MusigramMixFolder">«%1$s» вперемешку</string>
     <string name="MusigramSupport">Поддержать автора</string>
+    <string name="MusigramUpdate">Вышла версия %1$s</string>
+    <string name="MusigramUpdateGet">Скачать</string>
 </resources>

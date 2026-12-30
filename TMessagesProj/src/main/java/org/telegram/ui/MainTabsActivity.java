@@ -31,6 +31,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicUpdate;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -126,12 +127,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 NotificationCenter.getInstance(account).addObserver(this, event);
             }
         }
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.musicUpdateChecked);
         MusicController.getInstance(currentAccount).start();
         return super.onFragmentCreate();
     }
 
     @Override
     public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.musicUpdateChecked);
         for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
             for (int event : PLAYER_EVENTS) {
                 NotificationCenter.getInstance(account).removeObserver(this, event);
@@ -321,8 +324,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     public void selectTab(int position, boolean animated) {
         if (dock != null) {
             dock.getTabsLayout().setTabSelected(tabs[position], animated);
+            updateBadge(position, animated);
         }
         setTabsCollapsed(false);
+    }
+
+    /** A mark on the settings while a new version is out there; it goes away once they are opened. */
+    private void updateBadge(int position, boolean animated) {
+        if (position == POSITION_PROFILE) {
+            MusicUpdate.markSeen();
+        }
+        tabs[POSITION_PROFILE].setCounter(MusicUpdate.isUnseen() ? "1" : null, true, animated);
     }
 
     @Override
@@ -415,7 +427,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (dock == null) {
             return;
         }
-        if (id == NotificationCenter.messagePlayingProgressDidChanged) {
+        if (id == NotificationCenter.musicUpdateChecked) {
+            updateBadge(viewPager.getCurrentPosition(), true);
+        } else if (id == NotificationCenter.messagePlayingProgressDidChanged) {
             dock.updateProgress();
         } else {
             updatePlayer();
@@ -431,6 +445,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     public void onResume() {
         super.onResume();
         updatePlayer();
+        MusicUpdate.check();
     }
 
     @NonNull

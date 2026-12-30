@@ -275,4 +275,6 @@
     <string name="MusigramFolderDiscard">Don\'t save</string>
     <string name="MusigramMixFolder">Shuffle “%1$s”</string>
     <string name="MusigramSupport">Support the author</string>
+    <string name="MusigramUpdate">Version %1$s is out</string>
+    <string name="MusigramUpdateGet">Download</string>
 </resources>

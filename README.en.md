@@ -62,7 +62,7 @@ The app speaks English and Russian; the screenshots show the Russian version.
 2. Open the file and allow installing from this source.
 3. Log in with your phone number, as in the regular Telegram.
 
-To get updates, add `https://github.com/Faygooich/Telegram-Music` to [Obtainium](https://github.com/ImranR98/Obtainium) and turn on "Include prereleases".
+When a new version is out, the Settings tab gets a badge, with a download link inside. For easier updates, add `https://github.com/Faygooich/Telegram-Music` to [Obtainium](https://github.com/ImranR98/Obtainium) and turn on "Include prereleases".
 
 This is a beta: if something breaks, open an [issue](https://github.com/Faygooich/Telegram-Music/issues).
 
@@ -85,6 +85,7 @@ apksigner verify --print-certs Musigram-*.apk
 - Searching all of Telegram also sends the query to music bots such as [@vkmusic_bot](https://t.me/vkmusic_bot): they see the text of the query and, like any inline bot, your profile.
 - The listening diary is never sent anywhere.
 - When you open lyrics, the artist and title are sent to [lrclib.net](https://lrclib.net), and nothing else.
+- Every few hours the app asks GitHub for the list of releases, to tell you about a new version. No account data is sent.
 - No access to contacts, camera, microphone or location.
 - Channels show official Telegram sponsored messages, as the [Telegram API terms](https://core.telegram.org/api/terms) require. Musigram earns nothing from them.
 

@@ -13,6 +13,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MusicController;
 import org.telegram.messenger.MusicCrossfade;
 import org.telegram.messenger.MusicHoldSpeed;
+import org.telegram.messenger.MusicUpdate;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
@@ -49,6 +50,7 @@ public class MusicProfileFragment extends MusicFragment {
     @Override
     public boolean onFragmentCreate() {
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.musicSleepTimerChanged);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.musicUpdateChecked);
         for (int event : USER_EVENTS) {
             getNotificationCenter().addObserver(this, event);
         }
@@ -60,6 +62,7 @@ public class MusicProfileFragment extends MusicFragment {
     @Override
     public void onFragmentDestroy() {
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.musicSleepTimerChanged);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.musicUpdateChecked);
         for (int event : USER_EVENTS) {
             getNotificationCenter().removeObserver(this, event);
         }
@@ -68,7 +71,7 @@ public class MusicProfileFragment extends MusicFragment {
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.musicSleepTimerChanged) {
+        if (id == NotificationCenter.musicSleepTimerChanged || id == NotificationCenter.musicUpdateChecked) {
             updateList();
             return;
         }
@@ -173,6 +176,13 @@ public class MusicProfileFragment extends MusicFragment {
         final ArrayList<MusicListView.Item> items = new ArrayList<>();
         items.add(MusicListView.Item.custom(0, card));
         items.add(MusicListView.Item.space(12));
+        final String update = MusicUpdate.getVersion();
+        if (update != null) {
+            final MusicListView.Item item = MusicListView.Item.setting(5, R.drawable.musigram_download, formatString(R.string.MusigramUpdate, update), getString(R.string.MusigramUpdateGet), () -> Browser.openUrlInSystemBrowser(getParentActivity(), MusicUpdate.getUrl()));
+            item.highlighted = true;
+            items.add(item);
+            items.add(MusicListView.Item.space(12));
+        }
         items.add(MusicListView.Item.custom(4, likedCard));
         items.add(MusicListView.Item.space(12));
         final int sleep = MusicController.getSleepMinutes();
