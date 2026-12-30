@@ -42,6 +42,25 @@ public class CastSync {
         return context;
     }
 
+    private static boolean unavailable;
+
+    /**
+     * Musigram: null on a phone without the services of Google. The answer is kept, because asking is slow there, and the
+     * player asks with every step of its progress.
+     */
+    private static CastContext castContext() {
+        if (unavailable) {
+            return null;
+        }
+        try {
+            return CastContext.getSharedInstance(getContext());
+        } catch (Exception e) {
+            unavailable = true;
+            FileLog.e(e);
+            return null;
+        }
+    }
+
     private static boolean listened;
     public static void check(int type) {
         CastSync.type = type;
@@ -49,7 +68,7 @@ public class CastSync {
         try {
             final Context context = getContext();
             if (context == null) return;
-            final CastContext castContext = CastContext.getSharedInstance(getContext());
+            final CastContext castContext = castContext();
             if (castContext == null) return;
             castContext.getSessionManager().addSessionManagerListener(new SessionManagerListener<CastSession>() {
                 @Override
@@ -137,7 +156,7 @@ public class CastSync {
         final Context context = getContext();
         if (context == null) return;
         try {
-            final CastContext castContext = CastContext.getSharedInstance(getContext());
+            final CastContext castContext = castContext();
             if (castContext == null) return;
             castContext.getSessionManager().endCurrentSession(true);
         } catch (Exception e) {
@@ -149,7 +168,7 @@ public class CastSync {
         final Context context = getContext();
         if (context == null) return false;
         try {
-            final CastContext castContext = CastContext.getSharedInstance(getContext());
+            final CastContext castContext = castContext();
             if (castContext == null) return false;
             final CastSession castSession = castContext.getSessionManager().getCurrentCastSession();
             return castSession != null && (castSession.isConnecting() || castSession.isConnected());
@@ -163,7 +182,7 @@ public class CastSync {
         final Context context = getContext();
         if (context == null) return null;
         try {
-            final CastContext castContext = CastContext.getSharedInstance(getContext());
+            final CastContext castContext = castContext();
             if (castContext == null) return null;
             final CastSession castSession = castContext.getSessionManager().getCurrentCastSession();
             if (castSession != null && castSession.isConnected()) {

@@ -10,6 +10,9 @@ import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.util.LongSparseArray;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -193,6 +196,7 @@ public class MusicController extends BaseController implements NotificationCente
             likeTokens.clear();
             archived = null;
             pinned = null;
+            folders = null;
             likeTarget = null;
             playlistChanges.clear();
             forgetPlayed(currentAccount);
@@ -621,6 +625,113 @@ public class MusicController extends BaseController implements NotificationCente
         prefs().edit().putString("pinned", TextUtils.join(",", pinnedIds())).apply();
     }
 
+    /* folders the user makes: tabs after the usual ones; kept on this phone only */
+
+    /** Numbers of the folders of the user begin here, the lower ones are the FILTER_ constants. */
+    private static final int FIRST_FOLDER = 100;
+
+    public static class Folder {
+        public final int id;
+        public String name;
+        public final ArrayList<Long> places = new ArrayList<>();
+
+        private Folder(int id) {
+            this.id = id;
+        }
+    }
+
+    private ArrayList<Folder> folders;
+
+    public ArrayList<Folder> getFolders() {
+        if (folders == null) {
+            folders = new ArrayList<>();
+            try {
+                final JSONArray list = new JSONArray(prefs().getString("folders", "[]"));
+                for (int i = 0; i < list.length(); i++) {
+                    final JSONObject json = list.getJSONObject(i);
+                    final Folder folder = new Folder(json.getInt("id"));
+                    folder.name = json.getString("name");
+                    final JSONArray places = json.getJSONArray("places");
+                    for (int j = 0; j < places.length(); j++) {
+                        folder.places.add(places.getLong(j));
+                    }
+                    folders.add(folder);
+                }
+            } catch (JSONException e) {
+                FileLog.e(e);
+            }
+        }
+        return folders;
+    }
+
+    /** @return null for the usual folders and for one that is deleted */
+    public Folder getFolder(int id) {
+        for (Folder folder : getFolders()) {
+            if (folder.id == id) {
+                return folder;
+            }
+        }
+        return null;
+    }
+
+    /** @param id 0 for a new folder  @return the number of the folder, what {@link #getSources} takes */
+    public int saveFolder(int id, String name, ArrayList<Long> places) {
+        Folder folder = getFolder(id);
+        if (folder == null) {
+            // a number is never used twice: the mix that plays and the diary know the folder by it
+            final int next = prefs().getInt("next_folder", FIRST_FOLDER);
+            prefs().edit().putInt("next_folder", next + 1).apply();
+            folder = new Folder(next);
+            getFolders().add(folder);
+        }
+        folder.name = name;
+        final ArrayList<Long> chosen = new ArrayList<>(places);
+        folder.places.clear();
+        folder.places.addAll(chosen);
+        saveFolders();
+        return folder.id;
+    }
+
+    public void deleteFolder(int id) {
+        if (getFolders().remove(getFolder(id))) {
+            saveFolders();
+        }
+    }
+
+    /** @param by -1 is one place to the left, 1 to the right */
+    public void moveFolder(int id, int by) {
+        final int from = getFolders().indexOf(getFolder(id)), to = from + by;
+        if (from >= 0 && to >= 0 && to < getFolders().size()) {
+            Collections.swap(getFolders(), from, to);
+            saveFolders();
+        }
+    }
+
+    private void saveFolders() {
+        writeFolders();
+        saveLibrary();
+        notifyChanged();
+    }
+
+    private void writeFolders() {
+        final JSONArray list = new JSONArray();
+        try {
+            for (Folder folder : getFolders()) {
+                list.put(new JSONObject().put("id", folder.id).put("name", folder.name).put("places", new JSONArray(folder.places)));
+            }
+        } catch (JSONException e) {
+            FileLog.e(e);
+            return;
+        }
+        prefs().edit().putString("folders", list.toString()).apply();
+    }
+
+    /** Whether the user has put the place into this folder; never so for the usual folders. */
+    private boolean isChosen(int filter, long dialogId) {
+        final Folder folder = filter < FIRST_FOLDER ? null : getFolder(filter);
+        return folder != null && folder.places.contains(dialogId);
+    }
+
     /** What is in the archive, the freshest first. */
     public ArrayList<Source> getArchivedSources() {
         final ArrayList<Source> result = new ArrayList<>();
@@ -640,17 +751,23 @@ public class MusicController extends BaseController implements NotificationCente
         for (long dialogId : pinnedIds()) {
             getOrCreateSource(dialogId); // a pinned one is there even before its tracks are loaded
         }
+        final Folder folder = getFolder(filter);
+        if (folder != null) {
+            for (long dialogId : folder.places) {
+                getOrCreateSource(dialogId);
+            }
+        }
         for (int i = 0; i < sources.size(); i++) {
             final Source source = sources.valueAt(i);
-            if ((!source.tracks.isEmpty() || isPinned(source.dialogId) || isOwnPlaylist(source.dialogId)) && matches(source, filter) && !isArchived(source.dialogId)) {
+            if ((!source.tracks.isEmpty() || isPinned(source.dialogId) || folder != null || isOwnPlaylist(source.dialogId)) && matches(source, filter) && !isArchived(source.dialogId)) {
                 result.add(source);
             }
         }
         Collections.sort(result, (a, b) -> Integer.compare(sortDate(b), sortDate(a)));
-        if (filter == FILTER_OWN && !isArchived(LOCAL_ID)) {
+        if ((filter == FILTER_OWN || isChosen(filter, LOCAL_ID)) && !isArchived(LOCAL_ID)) {
             result.add(0, local);
         }
-        if ((filter == FILTER_ALL || filter == FILTER_OWN) && !liked.tracks.isEmpty() && !isArchived(0)) {
+        if (((filter == FILTER_ALL || filter == FILTER_OWN) && !liked.tracks.isEmpty() || isChosen(filter, 0)) && !isArchived(0)) {
             result.add(0, liked);
         }
         // stable: the others keep their order
@@ -717,7 +834,7 @@ public class MusicController extends BaseController implements NotificationCente
         return Math.max(source.date(), prefs().getInt("created_" + source.dialogId, 0));
     }
 
-    private static boolean matches(Source source, int filter) {
+    private boolean matches(Source source, int filter) {
         switch (filter) {
             case FILTER_NEW:
                 return source.unseen > 0;
@@ -727,8 +844,10 @@ public class MusicController extends BaseController implements NotificationCente
                 return source.type == TYPE_OWN || source.type == TYPE_ARTIST;
             case FILTER_FRIENDS:
                 return source.type == TYPE_FRIEND;
-            default:
+            case FILTER_ALL:
                 return true;
+            default:
+                return isChosen(filter, source.dialogId);
         }
     }
 
@@ -739,10 +858,10 @@ public class MusicController extends BaseController implements NotificationCente
 
     private ArrayList<MessageObject> getFolderTracks(int filter, boolean withArchive) {
         final ArrayList<MessageObject> result = new ArrayList<>();
-        if ((filter == FILTER_ALL || filter == FILTER_OWN) && (withArchive || !isArchived(0))) {
+        if ((filter == FILTER_ALL || filter == FILTER_OWN || isChosen(filter, 0)) && (withArchive || !isArchived(0))) {
             result.addAll(liked.tracks);
         }
-        if (filter == FILTER_OWN && (withArchive || !isArchived(LOCAL_ID))) {
+        if ((filter == FILTER_OWN || isChosen(filter, LOCAL_ID)) && (withArchive || !isArchived(LOCAL_ID))) {
             result.addAll(local.tracks);
         }
         for (MessageObject track : library) {
@@ -1589,6 +1708,11 @@ public class MusicController extends BaseController implements NotificationCente
         if (pinnedIds().remove((Long) dialogId)) {
             savePinned();
         }
+        for (Folder folder : getFolders()) {
+            if (folder.places.remove((Long) dialogId)) {
+                writeFolders();
+            }
+        }
         if (prefs().getLong("like_target", 0) == dialogId) {
             setLikeTarget(0);
         }
@@ -2297,7 +2421,10 @@ public class MusicController extends BaseController implements NotificationCente
             return; // goes with the next one, once the database is read
         }
         final HashSet<Long> peers = new HashSet<>(archivedIds());
-        peers.addAll(pinnedIds()); // the archive and the pinned places are shown whole, also the ones without tracks
+        for (Folder folder : getFolders()) {
+            peers.addAll(folder.places);
+        }
+        peers.addAll(pinnedIds()); // the archive, the folders and the pinned places are shown whole, also the ones without tracks
         for (int i = 0; i < sources.size(); i++) {
             peers.add(sources.keyAt(i));
         }

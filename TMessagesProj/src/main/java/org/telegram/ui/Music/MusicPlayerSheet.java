@@ -35,6 +35,7 @@ import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.SeekBarView;
 
@@ -129,7 +130,10 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         stage.addView(coverFrame, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         lyrics = new LyricsView(context);
         lyrics.setVisibility(View.GONE);
-        stage.addView(lyrics, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        // the stage lets the cover out of its bounds, this frame keeps the scrolled words inside
+        final FrameLayout lyricsFrame = new FrameLayout(context);
+        lyricsFrame.addView(lyrics, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        stage.addView(lyricsFrame, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         layout.addView(stage, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f, 0, 8, 0, 14));
 
         // the name
@@ -286,7 +290,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         layout.addView(extras, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
 
         // what goes with the finger to the side is what is seen: the cover or the words
-        swipeViews = () -> frame.setViews(wordsShown ? lyrics : cover, seek, controls);
+        swipeViews = () -> frame.setViews(wordsShown ? lyricsFrame : cover, seek, controls);
         swipeViews.run();
         setCustomView(frame);
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -406,13 +410,35 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
 
     private void toggleWords() {
         wordsShown = !wordsShown;
-        coverFrame.setVisibility(wordsShown ? View.INVISIBLE : View.VISIBLE);
-        lyrics.setVisibility(wordsShown ? View.VISIBLE : View.GONE);
+        fade(coverFrame, !wordsShown, 0.88f, 0);
+        fade(lyrics, wordsShown, 1f, dp(28));
         MusicUi.tint(words, wordsShown ? MusicUi.accent() : MusicUi.gray());
         swipeViews.run();
         if (wordsShown && shown != null) {
             lyrics.set(shown);
+            lyrics.reopen();
         }
+    }
+
+    /** The cover steps back while the words come up over it, and the other way round. */
+    private static void fade(View view, boolean show, float scale, float shift) {
+        view.animate().cancel();
+        if (show && view.getVisibility() != View.VISIBLE) {
+            view.setAlpha(0f);
+            view.setScaleX(scale);
+            view.setScaleY(scale);
+            view.setTranslationY(shift);
+            view.setVisibility(View.VISIBLE);
+        }
+        view.animate()
+            .alpha(show ? 1f : 0f)
+            .scaleX(show ? 1f : scale)
+            .scaleY(show ? 1f : scale)
+            .translationY(show ? 0f : shift)
+            .setDuration(show ? 340 : 200)
+            .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+            .withEndAction(show ? null : () -> view.setVisibility(View.INVISIBLE))
+            .start();
     }
 
     /** The words are scrolled by the same move that would close the player. */

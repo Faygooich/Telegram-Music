@@ -67,7 +67,7 @@ class MusicListView extends RecyclerListView {
         boolean red;
         /** Stands out among the others: its card has the soft color of the accent. */
         boolean highlighted;
-        /** A track that is being chosen: whether it has a tick. Null for the usual ones. */
+        /** A track or a place that is being chosen: whether it has a tick. Null for the usual ones. */
         Boolean checked;
         Runnable click, second;
         Hold hold;
@@ -580,6 +580,8 @@ class MusicListView extends RecyclerListView {
             final View cell = held;
             held = null;
             onLift.run();
+            // the menu follows the finger over the row too, and would take it back from the list
+            cell.setOnTouchListener(null);
             requestDisallowInterceptTouchEvent(false); // the list takes the finger from the row
             lift(cell);
         }
@@ -875,6 +877,7 @@ class MusicListView extends RecyclerListView {
                     break;
                 case SOURCE:
                     ((SourceCell) view).set((MusicController.Source) item.object, item.click, item.hold);
+                    ((SourceCell) view).setMark(item.checked, item.second);
                     break;
                 case ARCHIVE:
                     ((ArchiveCell) view).set((ArrayList<MusicController.Source>) item.object, item.click);

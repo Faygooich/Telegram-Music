@@ -255,4 +255,24 @@
     <string name="MusigramStorageRemoveAllText">All downloaded music will be removed only from this phone, everything stays in Telegram.</string>
     <string name="MusigramStorageRemoveCoversTitle">Remove covers?</string>
     <string name="MusigramStorageRemoveCoversText">They will be loaded again when needed.</string>
+    <string name="MusigramNewFolder">New folder</string>
+    <string name="MusigramEditFolder">Edit folder</string>
+    <string name="MusigramFolderName">Folder name</string>
+    <string name="MusigramFolderNameHint">For example, “On the road”</string>
+    <string name="MusigramFolderInside">What is inside</string>
+    <string name="MusigramFolderAdd">Add music</string>
+    <string name="MusigramFolderAddTitle">Add to folder</string>
+    <string name="MusigramFolderSearch">Search</string>
+    <string name="MusigramFolderInfo">Playlists, channels and friends of the folder stay in “All” too. The folder is seen only on this phone.</string>
+    <string name="MusigramFolderRemove">Remove from folder</string>
+    <string name="MusigramFolderEmpty">Add at least one place with music to the folder</string>
+    <string name="MusigramFolderLeft">Move left</string>
+    <string name="MusigramFolderRight">Move right</string>
+    <string name="MusigramDeleteFolder">Delete folder</string>
+    <string name="MusigramDeleteFolderText">Only the tab will be gone. Playlists, channels and tracks will stay.</string>
+    <string name="MusigramFolderUnsaved">Save changes?</string>
+    <string name="MusigramFolderUnsavedText">The folder is changed but not saved yet.</string>
+    <string name="MusigramFolderDiscard">Don\'t save</string>
+    <string name="MusigramMixFolder">Shuffle “%1$s”</string>
+    <string name="MusigramSupport">Support the author</string>
 </resources>

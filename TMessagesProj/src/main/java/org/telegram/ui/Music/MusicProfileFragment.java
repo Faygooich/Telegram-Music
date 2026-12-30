@@ -15,6 +15,7 @@ import org.telegram.messenger.MusicCrossfade;
 import org.telegram.messenger.MusicHoldSpeed;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -29,6 +30,8 @@ import java.util.ArrayList;
 
 /** Musigram: the third tab, the user and the few settings a player needs. */
 public class MusicProfileFragment extends MusicFragment {
+
+    private static final String SUPPORT = "https://boosty.to/fagooich/donate";
 
     /** The user, their photo, status or colors changed, here or on another device. */
     private static final int[] USER_EVENTS = {
@@ -191,6 +194,8 @@ public class MusicProfileFragment extends MusicFragment {
         final MusicListView.Item exit = MusicListView.Item.setting(3, R.drawable.musigram_exit, getString(R.string.MusigramLogout), "", this::askLogout);
         exit.red = true;
         items.add(exit);
+        items.add(MusicListView.Item.space(12));
+        items.add(MusicListView.Item.setting(4, R.drawable.musigram_heart, getString(R.string.MusigramSupport), "Boosty", () -> Browser.openUrl(getParentActivity(), SUPPORT)));
         items.add(MusicListView.Item.text(getString(R.string.MusigramAbout)));
         return items;
     }

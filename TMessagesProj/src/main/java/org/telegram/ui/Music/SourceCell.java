@@ -36,6 +36,8 @@ class SourceCell extends FrameLayout {
     private final View avatarButton;
     private final ImageView state;
     private final TextView name, time, last, badge;
+    private final LinearLayout top, bottom;
+    private ImageView mark;
     private MusicController.Source source;
 
     SourceCell(Context context, int account) {
@@ -50,14 +52,14 @@ class SourceCell extends FrameLayout {
         avatarButton = new View(context);
         addView(avatarButton, LayoutHelper.createFrame(74, 70, Gravity.LEFT | Gravity.TOP));
 
-        final LinearLayout top = new LinearLayout(context);
+        top = new LinearLayout(context);
         name = MusicUi.label(context, 16, true);
         time = MusicUi.label(context, 13, false);
         top.addView(name, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f));
         top.addView(time, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, 8, 0, 0, 0));
         addView(top, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 22, Gravity.LEFT | Gravity.TOP, 76, 11, 14, 0));
 
-        final LinearLayout bottom = new LinearLayout(context);
+        bottom = new LinearLayout(context);
         last = MusicUi.label(context, 15, false);
         badge = MusicUi.label(context, 13, true);
         badge.setGravity(Gravity.CENTER);
@@ -120,6 +122,43 @@ class SourceCell extends FrameLayout {
             }
         });
         updatePlaying();
+    }
+
+    /**
+     * For the lists where places are chosen: only the name, what is inside, and a sign at the end.
+     * @param checked whether the place has a tick, null when it is not to be ticked
+     * @param remove takes the place out of the list, null when it stays
+     */
+    void setMark(Boolean checked, Runnable remove) {
+        final boolean marked = checked != null || remove != null;
+        if (!marked && mark == null) {
+            return;
+        }
+        if (mark == null) {
+            mark = MusicUi.icon(getContext(), R.drawable.musigram_unchecked, MusicUi.gray());
+            mark.setScaleType(ImageView.ScaleType.CENTER);
+            addView(mark, LayoutHelper.createFrame(48, 48, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 4, 0));
+        }
+        mark.setVisibility(marked ? VISIBLE : GONE);
+        state.setVisibility(marked ? GONE : VISIBLE);
+        avatarButton.setVisibility(marked ? GONE : VISIBLE);
+        time.setVisibility(marked ? GONE : VISIBLE);
+        ((LayoutParams) top.getLayoutParams()).rightMargin = ((LayoutParams) bottom.getLayoutParams()).rightMargin = dp(marked ? 56 : 14);
+        if (!marked) {
+            return;
+        }
+        badge.setVisibility(GONE);
+        name.setTextColor(MusicUi.text());
+        last.setText(MusicUi.describe(account, source));
+        final boolean on = checked != null && checked;
+        mark.setImageResource(checked == null ? R.drawable.musigram_close : on ? R.drawable.musigram_checked : R.drawable.musigram_unchecked);
+        MusicUi.tint(mark, on ? MusicUi.accent() : MusicUi.gray());
+        mark.setContentDescription(getString(checked == null ? R.string.MusigramFolderRemove : on ? R.string.MusigramPicked : R.string.MusigramPick));
+        mark.setClickable(remove != null);
+        if (remove != null) {
+            mark.setBackground(Theme.createSelectorDrawable(MusicUi.ripple(), 1));
+            mark.setOnClickListener(v -> remove.run());
+        }
     }
 
     /** As in the list of chats: a pinned one has a pin next to its date, both on a rounded plate. */

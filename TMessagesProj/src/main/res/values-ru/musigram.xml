@@ -263,4 +263,24 @@
     <string name="MusigramStorageRemoveAllText">Вся скачанная музыка удалится только с этого телефона, в Telegram всё останется.</string>
     <string name="MusigramStorageRemoveCoversTitle">Удалить обложки?</string>
     <string name="MusigramStorageRemoveCoversText">Они загрузятся снова, когда понадобятся.</string>
+    <string name="MusigramNewFolder">Новый раздел</string>
+    <string name="MusigramEditFolder">Изменить раздел</string>
+    <string name="MusigramFolderName">Название раздела</string>
+    <string name="MusigramFolderNameHint">Например, «Для дороги»</string>
+    <string name="MusigramFolderInside">Что внутри</string>
+    <string name="MusigramFolderAdd">Добавить музыку</string>
+    <string name="MusigramFolderAddTitle">Добавить в раздел</string>
+    <string name="MusigramFolderSearch">Поиск</string>
+    <string name="MusigramFolderInfo">Плейлисты, каналы и друзья из раздела остаются и во «Всём». Раздел виден только на этом телефоне.</string>
+    <string name="MusigramFolderRemove">Убрать из раздела</string>
+    <string name="MusigramFolderEmpty">Добавь в раздел хотя бы одно место с музыкой</string>
+    <string name="MusigramFolderLeft">Сдвинуть левее</string>
+    <string name="MusigramFolderRight">Сдвинуть правее</string>
+    <string name="MusigramDeleteFolder">Удалить раздел</string>
+    <string name="MusigramDeleteFolderText">Пропадёт только вкладка. Плейлисты, каналы и треки останутся.</string>
+    <string name="MusigramFolderUnsaved">Сохранить изменения?</string>
+    <string name="MusigramFolderUnsavedText">Раздел изменён, но ещё не сохранён.</string>
+    <string name="MusigramFolderDiscard">Не сохранять</string>
+    <string name="MusigramMixFolder">«%1$s» вперемешку</string>
+    <string name="MusigramSupport">Поддержать автора</string>
 </resources>

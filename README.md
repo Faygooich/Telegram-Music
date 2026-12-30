@@ -131,6 +131,10 @@ MUSIGRAM_KEY_ALIAS=...
 
 </details>
 
+## ❤️ Поддержать
+
+Если с Musigram слушать музыку стало приятнее, поставь репозиторию звезду ⭐: так его правда проще найти другим. А ещё можно [поддержать автора на Boosty](https://boosty.to/fagooich).
+
 ## Лицензия
 
 [GPL v2](LICENSE). Приложение сделано на основе [Telegram для Android](https://github.com/DrKLO/Telegram). Telegram это товарный знак его владельцев.

@@ -3,6 +3,7 @@ package org.telegram.ui.Music;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.SystemClock;
@@ -14,10 +15,13 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.core.graphics.ColorUtils;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.ArrayList;
@@ -34,13 +38,15 @@ class LyricsView extends ScrollView {
     private static final long HOLD = 4000;
 
     private final LinearLayout column;
-    private final ArrayList<TextView> views = new ArrayList<>();
+    private final ArrayList<Row> views = new ArrayList<>();
     private List<LyricsText.Line> lines;
     private MessageObject track;
     private MusicLyrics.Result result;
     private int current = -1, token;
     private long touched;
+    /** The place in the song is not shown yet: it is taken at once, without a move. */
     private boolean follow;
+    private ValueAnimator scroll;
 
     LyricsView(Context context) {
         super(context);
@@ -60,6 +66,13 @@ class LyricsView extends ScrollView {
         }
         this.track = track;
         load();
+    }
+
+    /** The words are opened again, the song may have gone on without them. */
+    void reopen() {
+        touched = 0;
+        follow = true;
+        requestLayout();
     }
 
     /** The whole file came: its tags may have the words that were missing. */
@@ -85,11 +98,27 @@ class LyricsView extends ScrollView {
         views.clear();
         column.removeAllViews();
         add(text, 17, MusicUi.gray()).setGravity(Gravity.CENTER);
+        toStart();
+        // words that are found at once come without a flash of this text
+        appear(150);
+    }
+
+    private void toStart() {
+        stopScroll();
         scrollTo(0, 0);
     }
 
+    private void appear(long delay) {
+        column.animate().cancel();
+        column.setAlpha(0f);
+        column.animate().alpha(1f).setStartDelay(delay).setDuration(260).start();
+    }
+
     private TextView add(String text, int size, int color) {
-        final TextView view = new TextView(getContext());
+        return add(new TextView(getContext()), text, size, color);
+    }
+
+    private <T extends TextView> T add(T view, String text, int size, int color) {
         view.setText(text);
         view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
         view.setTextColor(color);
@@ -122,18 +151,19 @@ class LyricsView extends ScrollView {
             add(answer.plain, 18, MusicUi.text());
         } else {
             for (LyricsText.Line line : lines) {
-                final TextView view = add(line.text.isEmpty() ? "♪" : line.text, 22, MusicUi.gray());
+                final Row view = add(new Row(getContext()), line.text.isEmpty() ? "♪" : line.text, 22, MusicUi.gray());
                 view.setTypeface(AndroidUtilities.bold());
                 view.setPadding(0, dp(7), 0, dp(7));
+                view.setLit(0f);
                 view.setOnClickListener(v -> seek(line.time));
                 views.add(view);
             }
         }
         final TextView source = add(getString(answer.fromFile ? R.string.MusigramLyricsFromFile : R.string.MusigramLyricsFromLrclib), 13, MusicUi.gray());
         source.setPadding(0, dp(18), 0, 0);
-        scrollTo(0, 0);
+        toStart();
+        appear(0);
         follow = true;
-        progress();
     }
 
     private void seek(long time) {
@@ -152,7 +182,7 @@ class LyricsView extends ScrollView {
     /** Marks the line that is sung now and keeps it in sight. */
     void progress() {
         final MessageObject playing = MusicUi.playing();
-        if (lines == null || playing == null || playing != track || getHeight() == 0) {
+        if (lines == null || playing == null || playing != track || getHeight() == 0 || isLayoutRequested()) {
             return;
         }
         // the position may not be known yet right after the start
@@ -161,18 +191,50 @@ class LyricsView extends ScrollView {
         if (line == current && !follow) {
             return;
         }
-        if (current >= 0) {
-            views.get(current).setTextColor(MusicUi.gray());
-        }
-        current = line;
-        if (line >= 0) {
-            views.get(line).setTextColor(MusicUi.text());
+        if (line != current) {
+            if (current >= 0) {
+                views.get(current).light(false, !follow);
+            }
+            if (line >= 0) {
+                views.get(line).light(true, !follow);
+            }
+            current = line;
         }
         if (SystemClock.elapsedRealtime() - touched > HOLD) {
             final View view = views.get(Math.max(0, line));
-            smoothScrollTo(0, Math.max(0, view.getTop() + view.getHeight() / 2 - getHeight() / 3));
+            final int end = Math.max(0, Math.min(view.getTop() + view.getHeight() / 2 - getHeight() / 3, column.getHeight() - getHeight()));
+            stopScroll();
+            if (follow) {
+                scrollTo(0, end);
+            } else {
+                glide(end);
+            }
             follow = false;
         }
+    }
+
+    private void glide(int end) {
+        if (end == getScrollY()) {
+            return;
+        }
+        scroll = ValueAnimator.ofInt(getScrollY(), end);
+        scroll.setDuration(600);
+        scroll.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        scroll.addUpdateListener(animation -> scrollTo(0, (int) animation.getAnimatedValue()));
+        scroll.start();
+    }
+
+    private void stopScroll() {
+        if (scroll != null) {
+            scroll.cancel();
+            scroll = null;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        stopScroll();
     }
 
     @Override
@@ -186,6 +248,58 @@ class LyricsView extends ScrollView {
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         touched = SystemClock.elapsedRealtime();
+        stopScroll();
         return super.dispatchTouchEvent(event);
+    }
+
+    /** A line of the song: the one that is sung grows a little and takes the bright color. */
+    private static class Row extends TextView {
+
+        private float lit;
+        private ValueAnimator animator;
+
+        Row(Context context) {
+            super(context);
+        }
+
+        void light(boolean on, boolean animated) {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            final float end = on ? 1f : 0f;
+            if (!animated) {
+                setLit(end);
+                return;
+            }
+            animator = ValueAnimator.ofFloat(lit, end);
+            animator.setDuration(on ? 300 : 450);
+            animator.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+            animator.addUpdateListener(animation -> setLit((float) animation.getAnimatedValue()));
+            animator.start();
+        }
+
+        void setLit(float value) {
+            lit = value;
+            setTextColor(ColorUtils.blendARGB(MusicUi.gray(), MusicUi.text(), value));
+            final float scale = 0.94f + 0.06f * value;
+            setScaleX(scale);
+            setScaleY(scale);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            setPivotX(0);
+            setPivotY(h / 2f);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            if (animator != null) {
+                animator.end();
+            }
+        }
     }
 }

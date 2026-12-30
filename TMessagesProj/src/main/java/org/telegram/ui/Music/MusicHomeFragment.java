@@ -34,11 +34,17 @@ public class MusicHomeFragment extends MusicFragment {
     private static final int[] FILTERS = {R.string.MusigramFilterAll, R.string.MusigramFilterNew, R.string.MusigramFilterChannels, R.string.MusigramFilterOwn, R.string.MusigramFilterFriends};
     private static final int[] MIXES = {R.string.MusigramMixAll, R.string.MusigramMixNew, R.string.MusigramMixChannels, R.string.MusigramMixOwn, R.string.MusigramMixFriends};
 
+    /** One of the usual folders, or the number of one the user has made. */
     private int filter;
     private TextView title;
     private ImageView searchButton, addButton;
     private HorizontalScrollView chipsScroll;
-    private final TextView[] chips = new TextView[FILTERS.length];
+    private LinearLayout chipsRow;
+    /** The folders on screen from left to right, their names, and the tabs of them. */
+    private final ArrayList<Integer> tabs = new ArrayList<>();
+    private final ArrayList<String> tabNames = new ArrayList<>();
+    private final ArrayList<TextView> chips = new ArrayList<>();
+    private ImageView newFolderButton;
     private String overlayText;
     private int overlayTextId;
     private FolderSwipe folderSwipe;
@@ -79,13 +85,12 @@ public class MusicHomeFragment extends MusicFragment {
         chipsScroll.setHorizontalScrollBarEnabled(false);
         chipsScroll.setClipToPadding(false);
         chipsScroll.setPadding(dp(12), dp(2), dp(12), 0);
-        final LinearLayout row = new LinearLayout(context);
-        for (int i = 0; i < FILTERS.length; i++) {
-            final int index = i;
-            chips[i] = MusicUi.chip(context, getString(FILTERS[i]), () -> setFilter(index));
-            row.addView(chips[i], LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0, 0, 6, 0));
-        }
-        chipsScroll.addView(row);
+        chipsRow = new LinearLayout(context);
+        newFolderButton = MusicUi.button(context, R.drawable.musigram_add, R.string.MusigramNewFolder, () -> editFolder(0));
+        newFolderButton.setPadding(dp(8), dp(8), dp(8), dp(8));
+        tabs.clear();
+        buildTabs();
+        chipsScroll.addView(chipsRow);
         header.addView(chipsScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
         updateTitle();
         listView.setSwipe(new MusicListView.Swipe() {
@@ -133,6 +138,7 @@ public class MusicHomeFragment extends MusicFragment {
             .setDrawScrim(false)
             .add(R.drawable.musigram_queue, getString(R.string.MusigramNewPlaylist), () -> PlaylistSheet.createPlaylist(navigation(), this::openSource))
             .add(R.drawable.musigram_user, getString(R.string.MusigramNewArtist), () -> PlaylistSheet.createArtist(navigation(), this::openSource))
+            .add(R.drawable.msg_folders, getString(R.string.MusigramNewFolder), () -> editFolder(0))
             .setGravity(Gravity.RIGHT)
             .show();
     }
@@ -147,17 +153,95 @@ public class MusicHomeFragment extends MusicFragment {
     }
 
     private void updateChips() {
-        for (int i = 0; i < chips.length; i++) {
-            MusicUi.styleChip(chips[i], i == filter);
+        for (int i = 0; i < chips.size(); i++) {
+            MusicUi.styleChip(chips.get(i), tabs.get(i) == filter);
         }
+        MusicUi.tint(newFolderButton, MusicUi.gray());
     }
 
-    private void setFilter(int index) {
-        if (index < 0 || index >= FILTERS.length || index == filter || listView == null) {
+    /** Makes the tabs anew when the folders of the user have changed. */
+    private void buildTabs() {
+        final ArrayList<Integer> freshTabs = new ArrayList<>();
+        final ArrayList<String> names = new ArrayList<>();
+        for (int i = 0; i < FILTERS.length; i++) {
+            freshTabs.add(i);
+            names.add(getString(FILTERS[i]));
+        }
+        for (MusicController.Folder folder : music().getFolders()) {
+            freshTabs.add(folder.id);
+            names.add(folder.name);
+        }
+        if (freshTabs.equals(tabs) && names.equals(tabNames)) {
             return;
         }
-        final float from = index > filter ? dp(48) : -dp(48);
-        filter = index;
+        tabs.clear();
+        tabs.addAll(freshTabs);
+        tabNames.clear();
+        tabNames.addAll(names);
+        if (!tabs.contains(filter)) {
+            filter = MusicController.FILTER_ALL;
+            chipsScroll.scrollTo(0, 0);
+        }
+        chips.clear();
+        chipsRow.removeAllViews();
+        for (int i = 0; i < tabs.size(); i++) {
+            final int id = tabs.get(i);
+            final TextView chip = MusicUi.chip(getContext(), names.get(i), () -> setFilter(id));
+            if (id >= FILTERS.length) {
+                chip.setOnLongClickListener(v -> {
+                    openFolderMenu(id, v);
+                    return true;
+                });
+            }
+            chips.add(chip);
+            chipsRow.addView(chip, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0, 0, 6, 0));
+        }
+        chipsRow.addView(newFolderButton, LayoutHelper.createLinear(36, 36));
+        updateChips();
+    }
+
+    /** As over a folder of the chats: the tab stays bright, the menu opens under it. */
+    private void openFolderMenu(int id, View chip) {
+        final int place = tabs.indexOf(id);
+        ItemOptions.makeOptions(navigation(), chip)
+            .setScrimViewBackground(Theme.createRoundRectDrawable(dp(18), id == filter ? MusicUi.soft() : MusicUi.card()))
+            .add(R.drawable.msg_edit, getString(R.string.MusigramEditFolder), () -> editFolder(id))
+            .addIf(place > FILTERS.length, R.drawable.msg_arrow_back, getString(R.string.MusigramFolderLeft), () -> moveFolder(id, -1))
+            .addIf(place < tabs.size() - 1, R.drawable.msg_arrow_forward, getString(R.string.MusigramFolderRight), () -> moveFolder(id, 1))
+            .add(R.drawable.msg_delete, getString(R.string.MusigramDeleteFolder), true, () -> MusicFolderFragment.askDelete(navigation(), id, null))
+            .show();
+    }
+
+    private void moveFolder(int id, int by) {
+        music().moveFolder(id, by);
+        showTab(id);
+    }
+
+    /** @param id 0 makes a new one */
+    private void editFolder(int id) {
+        navigation().presentFragment(new MusicFolderFragment(id, saved -> {
+            setFilter(saved);
+            showTab(saved);
+        }));
+    }
+
+    private void showTab(int id) {
+        final int place = tabs.indexOf(id);
+        if (place < 0) {
+            return;
+        }
+        final View chip = chips.get(place);
+        // a tab that was just made has no place yet
+        chipsScroll.post(() -> chipsScroll.smoothScrollTo(chip.getLeft() - (chipsScroll.getWidth() - chip.getWidth()) / 2, 0));
+    }
+
+    private void setFilter(int id) {
+        final int index = tabs.indexOf(id);
+        if (index < 0 || id == filter || listView == null) {
+            return;
+        }
+        final float from = index > tabs.indexOf(filter) ? dp(48) : -dp(48);
+        filter = id;
         updateChips();
         updateList();
         listView.toTop(false);
@@ -165,8 +249,7 @@ public class MusicHomeFragment extends MusicFragment {
         listView.setTranslationX(from);
         listView.setAlpha(0f);
         listView.animate().translationX(0).alpha(1f).setDuration(180).start();
-        final View chip = chips[index];
-        chipsScroll.smoothScrollTo(chip.getLeft() - (chipsScroll.getWidth() - chip.getWidth()) / 2, 0);
+        showTab(id);
     }
 
     /** Swipes over the list switch the folders, and the tabs after the last folder. A row that is swiped to the left goes to the archive instead. */
@@ -203,7 +286,10 @@ public class MusicHomeFragment extends MusicFragment {
             if (swiping && event.getActionMasked() == MotionEvent.ACTION_UP) {
                 final float dx = event.getX() - startX;
                 if (Math.abs(dx) > dp(48)) {
-                    setFilter(filter + (dx < 0 ? 1 : -1));
+                    final int next = tabs.indexOf(filter) + (dx < 0 ? 1 : -1);
+                    if (next >= 0 && next < tabs.size()) {
+                        setFilter(tabs.get(next));
+                    }
                 }
             }
         }
@@ -214,7 +300,7 @@ public class MusicHomeFragment extends MusicFragment {
 
     @Override
     public boolean canParentTabsSlide(MotionEvent ev, boolean forward) {
-        return forward && filter == FILTERS.length - 1 && (folderSwipe == null || !folderSwipe.onRow);
+        return forward && tabs.indexOf(filter) == tabs.size() - 1 && (folderSwipe == null || !folderSwipe.onRow);
     }
 
     @Override
@@ -257,7 +343,8 @@ public class MusicHomeFragment extends MusicFragment {
         final ArrayList<MessageObject> tracks = music().getFolderTracks(filter);
         if (tracks.size() > 1) {
             final String key = MusicController.mixKey(currentAccount, filter);
-            final String name = getString(MIXES[filter]);
+            final MusicController.Folder folder = music().getFolder(filter);
+            final String name = folder != null ? formatString(R.string.MusigramMixFolder, folder.name) : getString(MIXES[filter]);
             int places = sources.size();
             for (MusicController.Source source : sources) {
                 if (source.type == MusicController.TYPE_LOCAL && source.tracks.isEmpty()) {
@@ -293,6 +380,9 @@ public class MusicHomeFragment extends MusicFragment {
     @Override
     protected void onLibraryUpdated() {
         if (listView == null || !listView.isDragging()) {
+            if (listView != null) {
+                buildTabs();
+            }
             super.onLibraryUpdated();
         }
     }
