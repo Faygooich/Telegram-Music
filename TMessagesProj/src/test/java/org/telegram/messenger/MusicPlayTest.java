@@ -44,4 +44,23 @@ public class MusicPlayTest {
         assertEquals(6_000, play.listened);
         assertEquals(DURATION, play.duration);
     }
+
+    @Test
+    public void onlyNextIsSkip() {
+        final MusicPlay play = new MusicPlay();
+        play.progress(0, DURATION, 0);
+        play.progress(5_000, DURATION, 5_000);
+        assertEquals(MusicJournal.END_SKIPPED, play.endOnLeaving(true));
+        assertEquals(MusicJournal.END_LEFT, play.endOnLeaving(false));
+    }
+
+    @Test
+    public void brokenFileIsNotSkip() {
+        final MusicPlay play = new MusicPlay();
+        play.fail();
+        play.progress(0, DURATION, 0);
+        assertEquals(MusicJournal.END_LEFT, play.endOnLeaving(true));
+        play.progress(200, DURATION, 200); // it plays after all
+        assertEquals(MusicJournal.END_SKIPPED, play.endOnLeaving(true));
+    }
 }

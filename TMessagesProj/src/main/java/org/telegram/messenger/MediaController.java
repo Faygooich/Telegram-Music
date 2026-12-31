@@ -3412,7 +3412,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (playingMessageObject != null && !isSamePlayingMessage(messageObject)) {
             playingMessageObject.resetPlayingProgress();
         }
+        MusicJournal.byHand = true;
         playMessage(messageObject);
+        MusicJournal.byHand = false;
     }
 
     private void playNextMessageWithoutOrder(boolean byStop) {
@@ -3485,10 +3487,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         final MessageObject next = currentPlayList.get(currentPlaylistNum);
         next.resetPlayingProgress(); // it may have been left halfway before
         ignoreSavedPosition = byStop;
+        MusicJournal.skipping = !byStop;
         try {
             playMessage(next);
         } finally {
             ignoreSavedPosition = false;
+            MusicJournal.skipping = false;
         }
     }
 
@@ -4214,6 +4218,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingProgressDidChanged, playingMessageObject.getId(), 0);
             }
         }
+        MusicJournal.onLeft();
         cleanupPlayer(notify, false);
         shouldSavePositionForCurrentAudio = null;
         lastSaveTime = 0;
@@ -4414,7 +4419,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
                     @Override
                     public void onError(VideoPlayer player, Exception e) {
-
+                        if (tag == playerNum) {
+                            MusicJournal.onFailed(messageObject);
+                        }
                     }
 
                     @Override

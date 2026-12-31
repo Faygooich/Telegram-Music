@@ -31,16 +31,15 @@ public final class MusicJournal {
     public static final int END_NONE = 0;
     /** Came to its end by itself. */
     public static final int END_FINISHED = 1;
-    /** The user went on to another track. */
+    /** The user asked for the next track. */
     public static final int END_SKIPPED = 2;
     /** The player was closed. */
     public static final int END_STOPPED = 3;
+    /** Another track took its place: the previous one, a chosen one, or the file did not play. Says nothing about the song. */
+    public static final int END_LEFT = 4;
 
     /** As long as this may be lost when the system closes the app, milliseconds. */
     private static final int SAVE_EVERY = 20_000;
-
-    /** Half of the track or four minutes: such a play counts as a listened one. */
-    private static final String HEARD = "(CASE WHEN duration > 0 THEN listened * 2 >= duration OR listened >= 240000 ELSE listened >= 30000 END)";
 
     /** One play of a track. */
     public static class Entry {
@@ -95,9 +94,10 @@ public final class MusicJournal {
     private static volatile Play current;
     /** The track that starts was chosen itself and did not just come up in the queue. */
     static boolean byHand;
+    /** The track that plays is being left with "next", from any place: the player, a swipe, the notification, a headset. */
+    static boolean skipping;
 
     static void onStarted(MessageObject track) {
-        close(END_SKIPPED);
         final long userId = UserConfig.getInstance(track.currentAccount).getClientUserId();
         if (!track.isMusic() || userId == 0) {
             return;
@@ -109,6 +109,7 @@ public final class MusicJournal {
         values.put("started", play.started);
         values.put("duration", play.duration);
         values.put("by_hand", byHand);
+        values.put("wave_mode", MusicJournalTable.WAVE_NONE);
         values.put("artist", track.getMusicAuthor(false));
         values.put("title", track.getMusicTitle());
         // files of the phone have made up numbers that may go to another file later
@@ -135,6 +136,19 @@ public final class MusicJournal {
         if (current != null) {
             current.pause();
             save(current, END_NONE);
+        }
+    }
+
+    /** Another track is about to take the place of the current one, or the same one starts anew. */
+    static void onLeft() {
+        if (current != null) {
+            close(current.endOnLeaving(skipping));
+        }
+    }
+
+    static void onFailed(MessageObject track) {
+        if (current != null && current.track == track) {
+            current.fail();
         }
     }
 
@@ -186,8 +200,7 @@ public final class MusicJournal {
     public static void load(int account, long beforeId, int limit, Utilities.Callback<ArrayList<Entry>> callback) {
         read(account, callback, database -> {
             final ArrayList<Entry> result = new ArrayList<>();
-            try (Cursor cursor = database.rawQuery("SELECT id, started, listened, position, duration, finish, " + HEARD + ", artist, title, document, dialog, message, place_title FROM plays"
-                + (beforeId == 0 ? "" : " WHERE id < " + beforeId) + " ORDER BY id DESC LIMIT " + limit, null)) {
+            try (Cursor cursor = database.rawQuery(MusicJournalTable.selectPlays(beforeId, limit), null)) {
                 while (cursor.moveToNext()) {
                     result.add(readEntry(cursor));
                 }
@@ -220,8 +233,7 @@ public final class MusicJournal {
             final ArrayList<Stats> result = new ArrayList<>();
             final MusicSong.Index<Stats> songs = new MusicSong.Index<>();
             // the plays of a file are put together by the database, with the names from the latest one; the files of a song here
-            try (Cursor cursor = database.rawQuery("SELECT MAX(id), started, SUM(listened), position, duration, finish, 0, artist, title, document, dialog, message, place_title,"
-                + " SUM(" + HEARD + "), SUM(finish = " + END_SKIPPED + " AND NOT " + HEARD + ") FROM plays GROUP BY document, artist, title, document = 0, duration / 1000 * (document = 0)", null)) {
+            try (Cursor cursor = database.rawQuery(MusicJournalTable.SELECT_STATS, null)) {
                 while (cursor.moveToNext()) {
                     final Entry entry = readEntry(cursor);
                     final MusicSong song = entry.song();
@@ -256,22 +268,23 @@ public final class MusicJournal {
 
     private static class Helper extends SQLiteOpenHelper {
         Helper(Context context, long userId) {
-            super(context, "musigram_journal_" + userId + ".db", null, 1);
+            super(context, "musigram_journal_" + userId + ".db", null, MusicJournalTable.VERSION);
         }
 
         @Override
         public void onCreate(SQLiteDatabase database) {
-            database.execSQL("CREATE TABLE plays("
-                + "id INTEGER PRIMARY KEY AUTOINCREMENT, started INTEGER NOT NULL, "
-                + "listened INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0, duration INTEGER NOT NULL DEFAULT 0, "
-                + "finish INTEGER NOT NULL DEFAULT 0, by_hand INTEGER NOT NULL DEFAULT 0, "
-                + "artist TEXT, title TEXT, document INTEGER NOT NULL DEFAULT 0, dialog INTEGER NOT NULL DEFAULT 0, message INTEGER NOT NULL DEFAULT 0, "
-                + "place TEXT, place_id INTEGER, place_title TEXT)");
+            for (String statement : MusicJournalTable.upgrade(0)) {
+                database.execSQL(statement);
+            }
         }
 
         /** The records can not be made again: a new version only adds to the table and never drops it. */
         @Override
-        public void onUpgrade(SQLiteDatabase database, int from, int to) {}
+        public void onUpgrade(SQLiteDatabase database, int from, int to) {
+            for (String statement : MusicJournalTable.upgrade(from)) {
+                database.execSQL(statement);
+            }
+        }
     }
 
     private interface Read<T> {

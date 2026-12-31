@@ -1,0 +1,182 @@
+package org.telegram.messenger;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+public class MusicJournalTest {
+
+    /** As version 1 made it: must not change together with the code. */
+    private static final String VERSION_1 = "CREATE TABLE plays("
+        + "id INTEGER PRIMARY KEY AUTOINCREMENT, started INTEGER NOT NULL, "
+        + "listened INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0, duration INTEGER NOT NULL DEFAULT 0, "
+        + "finish INTEGER NOT NULL DEFAULT 0, by_hand INTEGER NOT NULL DEFAULT 0, "
+        + "artist TEXT, title TEXT, document INTEGER NOT NULL DEFAULT 0, dialog INTEGER NOT NULL DEFAULT 0, message INTEGER NOT NULL DEFAULT 0, "
+        + "place TEXT, place_id INTEGER, place_title TEXT)";
+    private static final String COLUMNS_1 = "id, started, listened, position, duration, finish, by_hand, artist, title, document, dialog, message, place, place_id, place_title";
+
+    private Connection connection;
+    private Statement database;
+
+    @Before
+    public void open() throws SQLException {
+        connection = DriverManager.getConnection("jdbc:sqlite::memory:");
+        database = connection.createStatement();
+    }
+
+    @After
+    public void close() throws SQLException {
+        connection.close();
+    }
+
+    @Test
+    public void upgradeKeepsRecords() throws SQLException {
+        database.execute(VERSION_1);
+        database.execute("INSERT INTO plays VALUES(3, 1000, 200000, 200000, 203000, 1, 1, 'Artist', 'Song', 77, -100, 5, 'source', -100, 'Channel')");
+        database.execute("INSERT INTO plays VALUES(4, 2000, 9000, 9000, 180000, 2, 0, NULL, 'It''s', 0, 0, 0, NULL, NULL, NULL)");
+        database.execute("INSERT INTO plays VALUES(9, 3000, 0, 0, 0, 0, 1, 'Артист', NULL, 78, 1, 6, 'mix', 2, 'Все')");
+        final List<List<Object>> before = rows("SELECT " + COLUMNS_1 + " FROM plays ORDER BY id");
+        upgrade(1);
+        assertEquals(3, before.size());
+        assertEquals(before, rows("SELECT " + COLUMNS_1 + " FROM plays ORDER BY id"));
+        for (List<Object> added : rows("SELECT expected, wave_mode, formula FROM plays")) {
+            assertEquals(Arrays.asList(null, null, null), added);
+        }
+        // the numbers of the records go on
+        assertEquals(10, play(1, MusicJournal.END_FINISHED, false, 100_000, 0));
+    }
+
+    @Test
+    public void upgradedIsTheSameAsNew() throws SQLException {
+        database.execute(VERSION_1);
+        upgrade(1);
+        final List<List<Object>> plays = rows("PRAGMA table_info(plays)"), marks = rows("PRAGMA table_info(marks)");
+        close();
+        open();
+        upgrade(0);
+        assertEquals(rows("PRAGMA table_info(plays)"), plays);
+        assertEquals(rows("PRAGMA table_info(marks)"), marks);
+        assertFalse(marks.isEmpty());
+    }
+
+    @Test
+    public void currentVersionNeedsNothing() {
+        assertTrue(MusicJournalTable.upgrade(MusicJournalTable.VERSION).isEmpty());
+    }
+
+    @Test
+    public void oldSkipBeforeChosenTrackIsNotSkip() throws SQLException {
+        database.execute(VERSION_1);
+        upgrade(1);
+        play(1, MusicJournal.END_SKIPPED, false, 5_000, null);  // left for a chosen one
+        play(2, MusicJournal.END_SKIPPED, true, 5_000, null);   // "next"
+        play(3, MusicJournal.END_FINISHED, false, 100_000, null);
+        play(4, MusicJournal.END_STOPPED, true, 5_000, null);
+        play(5, MusicJournal.END_SKIPPED, false, 5_000, null);  // nothing after it
+        assertEquals(Arrays.asList(MusicJournal.END_SKIPPED, MusicJournal.END_STOPPED, MusicJournal.END_FINISHED, MusicJournal.END_SKIPPED, MusicJournal.END_LEFT), ends(0));
+        assertEquals(0, skips(1));
+        assertEquals(1, skips(2));
+        assertEquals(1, skips(5));
+        // only read so
+        assertEquals(3, number("SELECT COUNT(*) FROM plays WHERE finish = " + MusicJournal.END_SKIPPED));
+    }
+
+    @Test
+    public void repairLooksPastThePage() throws SQLException {
+        upgrade(0);
+        play(1, MusicJournal.END_SKIPPED, false, 5_000, null);
+        final long chosen = play(2, MusicJournal.END_FINISHED, true, 100_000, 0);
+        assertEquals(Arrays.asList(MusicJournal.END_LEFT), ends(chosen));
+    }
+
+    @Test
+    public void newSkipStaysSkip() throws SQLException {
+        upgrade(0);
+        // the track after "next" did not start, and another one was chosen
+        play(1, MusicJournal.END_SKIPPED, false, 5_000, MusicJournalTable.WAVE_NONE);
+        play(2, MusicJournal.END_FINISHED, true, 100_000, MusicJournalTable.WAVE_NONE);
+        assertEquals(Arrays.asList(MusicJournal.END_FINISHED, MusicJournal.END_SKIPPED), ends(0));
+        assertEquals(1, skips(1));
+    }
+
+    @Test
+    public void statsOfSong() throws SQLException {
+        upgrade(0);
+        play(1, MusicJournal.END_FINISHED, false, 100_000, 0);
+        play(1, MusicJournal.END_SKIPPED, false, 60_000, 0); // heard by then
+        play(1, MusicJournal.END_SKIPPED, false, 5_000, 0);
+        final long last = play(1, MusicJournal.END_LEFT, false, 4_000, 0);
+        final List<List<Object>> stats = rows(MusicJournalTable.SELECT_STATS);
+        assertEquals(1, stats.size());
+        final List<Object> song = stats.get(0);
+        assertEquals(last, ((Number) song.get(0)).longValue());
+        assertEquals(169_000, ((Number) song.get(2)).longValue());
+        assertEquals(MusicJournal.END_LEFT, song.get(5));
+        assertEquals(2, song.get(13));
+        assertEquals(1, song.get(14));
+        assertNull(song.get(12));
+    }
+
+    private void upgrade(int from) throws SQLException {
+        for (String statement : MusicJournalTable.upgrade(from)) {
+            database.execute(statement);
+        }
+    }
+
+    /** A play of a track of 100 seconds. */
+    private long play(int document, int end, boolean byHand, int listened, Integer waveMode) throws SQLException {
+        database.execute("INSERT INTO plays(started, listened, duration, finish, by_hand, artist, title, document, wave_mode) VALUES(1, "
+            + listened + ", 100000, " + end + ", " + (byHand ? 1 : 0) + ", 'Artist', 'Song " + document + "', " + document + ", " + waveMode + ")");
+        return number("SELECT MAX(id) FROM plays");
+    }
+
+    /** Kinds of the end as the diary reads them, the latest first. */
+    private List<Object> ends(long beforeId) throws SQLException {
+        final List<Object> result = new ArrayList<>();
+        for (List<Object> row : rows(MusicJournalTable.selectPlays(beforeId, 100))) {
+            result.add(row.get(5));
+        }
+        return result;
+    }
+
+    private int skips(int document) throws SQLException {
+        for (List<Object> row : rows(MusicJournalTable.SELECT_STATS)) {
+            if (((Number) row.get(9)).intValue() == document) {
+                return ((Number) row.get(14)).intValue();
+            }
+        }
+        throw new AssertionError("no song " + document);
+    }
+
+    private long number(String query) throws SQLException {
+        return ((Number) rows(query).get(0).get(0)).longValue();
+    }
+
+    private List<List<Object>> rows(String query) throws SQLException {
+        final List<List<Object>> result = new ArrayList<>();
+        try (ResultSet cursor = database.executeQuery(query)) {
+            while (cursor.next()) {
+                final List<Object> row = new ArrayList<>();
+                for (int i = 1; i <= cursor.getMetaData().getColumnCount(); i++) {
+                    row.add(cursor.getObject(i));
+                }
+                result.add(row);
+            }
+        }
+        return result;
+    }
+}

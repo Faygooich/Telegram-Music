@@ -11,11 +11,14 @@ class MusicPlay {
     long listened;
     /** Where in the track it is, and how long the track is, milliseconds. */
     long position, duration;
+    /** The file could not be played on: leaving it says nothing about the song. */
+    private boolean failed;
 
     /** @param now a clock that never goes back, milliseconds */
     void progress(long position, long duration, long now) {
         if (lastPosition >= 0 && position > lastPosition) {
             listened += Math.min(position - lastPosition, (now - lastTime) * MAX_SPEED);
+            failed = false;
         }
         lastPosition = position;
         lastTime = now;
@@ -28,5 +31,14 @@ class MusicPlay {
     /** What changes the position until the next {@link #progress} is not listening. */
     void pause() {
         lastPosition = -1;
+    }
+
+    void fail() {
+        failed = true;
+    }
+
+    /** @param skipping the user asked for the next track, and not for a certain other one */
+    int endOnLeaving(boolean skipping) {
+        return skipping && !failed ? MusicJournal.END_SKIPPED : MusicJournal.END_LEFT;
     }
 }
