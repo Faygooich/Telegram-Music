@@ -276,5 +276,6 @@
     <string name="MusigramMixFolder">Shuffle “%1$s”</string>
     <string name="MusigramSupport">Support the author</string>
     <string name="MusigramUpdate">Version %1$s is out</string>
-    <string name="MusigramUpdateGet">Download</string>
+    <string name="MusigramUpdateGet">Update</string>
+    <string name="MusigramUpdateAbout">Get it from GitHub and install it over this one, your login and settings will stay</string>
 </resources>

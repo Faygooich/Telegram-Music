@@ -284,5 +284,6 @@
     <string name="MusigramMixFolder">«%1$s» вперемешку</string>
     <string name="MusigramSupport">Поддержать автора</string>
     <string name="MusigramUpdate">Вышла версия %1$s</string>
-    <string name="MusigramUpdateGet">Скачать</string>
+    <string name="MusigramUpdateGet">Обновить</string>
+    <string name="MusigramUpdateAbout">Скачай её с GitHub и поставь поверх этой, вход и настройки останутся</string>
 </resources>

@@ -45,6 +45,7 @@ public class MusicProfileFragment extends MusicFragment {
 
     private ProfileHeader card;
     private LikedCard likedCard;
+    private UpdateCard updateCard;
     private boolean lightStatusBar;
 
     @Override
@@ -94,6 +95,7 @@ public class MusicProfileFragment extends MusicFragment {
         card = new ProfileHeader(context, currentAccount);
         card.update();
         likedCard = new LikedCard(context, currentAccount, () -> openSource(0));
+        updateCard = new UpdateCard(context, () -> Browser.openUrlInSystemBrowser(getParentActivity(), MusicUpdate.getUrl()));
     }
 
     private void updateCard() {
@@ -144,6 +146,7 @@ public class MusicProfileFragment extends MusicFragment {
         super.updateColors();
         card.updateColors();
         likedCard.updateColors();
+        updateCard.updateColors();
         updateTop();
     }
 
@@ -152,6 +155,7 @@ public class MusicProfileFragment extends MusicFragment {
         super.clearViews();
         card = null;
         likedCard = null;
+        updateCard = null;
     }
 
     @Override
@@ -178,7 +182,8 @@ public class MusicProfileFragment extends MusicFragment {
         items.add(MusicListView.Item.space(12));
         final String update = MusicUpdate.getVersion();
         if (update != null) {
-            final MusicListView.Item item = MusicListView.Item.setting(5, R.drawable.musigram_download, formatString(R.string.MusigramUpdate, update), getString(R.string.MusigramUpdateGet), () -> Browser.openUrlInSystemBrowser(getParentActivity(), MusicUpdate.getUrl()));
+            updateCard.setVersion(update);
+            final MusicListView.Item item = MusicListView.Item.custom(5, updateCard);
             item.highlighted = true;
             items.add(item);
             items.add(MusicListView.Item.space(12));
