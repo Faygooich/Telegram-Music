@@ -183,9 +183,7 @@ public class MusicProfileFragment extends MusicFragment {
         final String update = MusicUpdate.getVersion();
         if (update != null) {
             updateCard.setVersion(update);
-            final MusicListView.Item item = MusicListView.Item.custom(5, updateCard);
-            item.highlighted = true;
-            items.add(item);
+            items.add(MusicListView.Item.custom(5, updateCard));
             items.add(MusicListView.Item.space(12));
         }
         items.add(MusicListView.Item.custom(4, likedCard));

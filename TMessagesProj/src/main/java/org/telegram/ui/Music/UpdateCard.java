@@ -1,12 +1,9 @@
 package org.telegram.ui.Music;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
-import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -39,26 +36,19 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 
 /**
- * Musigram: a new version is out. Drawn like the covers of profiles and gifts in Telegram: a gradient with a glow behind
- * the logo and small notes scattered around it. A light runs over the button from time to time.
+ * Musigram: a new version is out. A card like the others, with a glow behind the logo. A light runs over the button from
+ * time to time.
  */
 @SuppressLint("ViewConstructor")
 class UpdateCard extends LinearLayout {
 
-    private static final int LOGO = 56, PADDING = 16;
-    /** Notes around the center of the logo: x, y, size in dp, tilt in degrees, opacity. */
-    private static final float[][] NOTES = {
-        {-24, -37, 12, -14, 0.22f}, {12, -38, 10, 12, 0.20f}, {48, -38, 11, 18, 0.20f}, {-37, 33, 12, 10, 0.18f},
-        {4, 37, 11, -12, 0.18f}, {37, 37, 11, -16, 0.16f}, {86, -37, 10, -10, 0.16f}, {76, 38, 10, 14, 0.14f},
-        {126, -38, 11, 16, 0.13f}, {122, 37, 11, -14, 0.11f}, {168, -37, 10, -12, 0.10f}, {208, -38, 11, 12, 0.09f},
-        {172, 38, 10, -10, 0.08f}, {250, -37, 10, 14, 0.07f}
-    };
+    private static final int LOGO = 56, PADDING = 16, GLOW = 80;
 
     private final View logo;
-    private final Drawable mark, note;
+    private final Drawable mark;
     private final TextView title, info;
     private final ShineButton button;
-    private final Paint background = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG), tile = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG), tile = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     UpdateCard(Context context, Runnable onClick) {
         super(context);
@@ -67,7 +57,6 @@ class UpdateCard extends LinearLayout {
         setPadding(dp(PADDING), dp(PADDING), dp(PADDING), dp(PADDING));
         setOnClickListener(v -> onClick.run());
         mark = ContextCompat.getDrawable(context, R.drawable.musigram_icon_mark).mutate();
-        note = ContextCompat.getDrawable(context, R.drawable.musigram_note).mutate();
 
         final LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -105,55 +94,27 @@ class UpdateCard extends LinearLayout {
     }
 
     void updateColors() {
-        final int on = MusicUi.onButton();
-        title.setTextColor(on);
-        info.setTextColor(ColorUtils.setAlphaComponent(on, 0xE0));
-        tile.setColor(on);
-        mark.setColorFilter(new PorterDuffColorFilter(MusicUi.button(), PorterDuff.Mode.SRC_IN));
-        note.setColorFilter(new PorterDuffColorFilter(on, PorterDuff.Mode.SRC_IN));
+        title.setTextColor(MusicUi.text());
+        info.setTextColor(MusicUi.gray());
+        tile.setShader(new LinearGradient(0, 0, dp(LOGO), dp(LOGO), MusicUi.bright(), MusicUi.button(), Shader.TileMode.CLAMP));
+        mark.setColorFilter(new PorterDuffColorFilter(MusicUi.onButton(), PorterDuff.Mode.SRC_IN));
+        glow.setShader(new RadialGradient(0, 0, dp(GLOW), ColorUtils.setAlphaComponent(MusicUi.bright(), MusicUi.isDark() ? 0x48 : 0x2A), ColorUtils.setAlphaComponent(MusicUi.bright(), 0), Shader.TileMode.CLAMP));
         button.updateColors();
-        setForeground(Theme.createSelectorDrawable(0x1FFFFFFF, Theme.RIPPLE_MASK_ALL));
-        updateShaders();
+        setForeground(Theme.createSelectorDrawable(MusicUi.ripple(), Theme.RIPPLE_MASK_ALL));
         logo.invalidate();
         invalidate();
     }
 
     @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        updateShaders();
-    }
-
-    private void updateShaders() {
-        if (getWidth() == 0 || getHeight() == 0) {
-            return;
-        }
-        background.setShader(new LinearGradient(0, 0, getWidth(), getHeight(), MusicUi.button(), MusicUi.deepButton(), Shader.TileMode.CLAMP));
-        final int light = MusicUi.onButton();
-        glow.setShader(new RadialGradient(0, 0, dp(110), ColorUtils.setAlphaComponent(light, 0x38), ColorUtils.setAlphaComponent(light, 0), Shader.TileMode.CLAMP));
-    }
-
-    @Override
     protected void onDraw(@NonNull Canvas canvas) {
-        canvas.drawRect(0, 0, getWidth(), getHeight(), background);
         final View row = getChildAt(0);
-        canvas.save();
-        canvas.translate(row.getLeft() + logo.getLeft() + logo.getWidth() / 2f, row.getTop() + logo.getTop() + logo.getHeight() / 2f);
-        canvas.drawCircle(0, 0, dp(110), glow);
-        for (float[] spot : NOTES) {
-            final int half = dp(spot[2] / 2f);
-            canvas.save();
-            canvas.translate(dpf2(spot[0]), dpf2(spot[1]));
-            canvas.rotate(spot[3]);
-            note.setBounds(-half, -half, half, half);
-            note.setAlpha((int) (255 * spot[4]));
-            note.draw(canvas);
-            canvas.restore();
-        }
-        canvas.restore();
+        final float x = row.getLeft() + logo.getLeft() + logo.getWidth() / 2f, y = row.getTop() + logo.getTop() + logo.getHeight() / 2f;
+        canvas.translate(x, y);
+        canvas.drawCircle(0, 0, dp(GLOW), glow);
+        canvas.translate(-x, -y);
     }
 
-    /** A pill in the color of the texts of the card, with a light that runs over it. */
+    /** A main button with a light that runs over it. */
     private static class ShineButton extends FrameLayout {
 
         private static final int RUN = 900, PAUSE = 2600;
@@ -165,6 +126,7 @@ class UpdateCard extends LinearLayout {
         private LinearGradient gradient;
         private ValueAnimator animator;
         private float progress;
+        private final Runnable run = this::run;
 
         ShineButton(Context context) {
             super(context);
@@ -177,9 +139,9 @@ class UpdateCard extends LinearLayout {
         }
 
         void updateColors() {
-            fill.setColor(MusicUi.onButton());
-            text.setTextColor(MusicUi.button());
-            final int light = ColorUtils.setAlphaComponent(MusicUi.button(), 0x40);
+            fill.setColor(MusicUi.button());
+            text.setTextColor(MusicUi.onButton());
+            final int light = ColorUtils.setAlphaComponent(MusicUi.onButton(), 0x4D);
             gradient = new LinearGradient(0, 0, dp(90), dp(24), new int[]{light & 0xFFFFFF, light, light & 0xFFFFFF}, null, Shader.TileMode.CLAMP);
             shine.setShader(gradient);
             invalidate();
@@ -200,46 +162,32 @@ class UpdateCard extends LinearLayout {
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             if (SharedConfig.animationsEnabled()) {
-                run();
+                postDelayed(run, PAUSE);
             }
         }
 
-        /** Nothing is drawn again between the runs. */
+        /** Nothing is drawn again between the runs. The pause does not depend on the speed of animations in the system. */
         private void run() {
-            final ValueAnimator run = ValueAnimator.ofFloat(0f, 1f);
-            animator = run;
-            run.setStartDelay(PAUSE);
-            run.setDuration(RUN);
-            run.setInterpolator(CubicBezierInterpolator.EASE_BOTH);
-            run.addUpdateListener(a -> {
+            animator = ValueAnimator.ofFloat(0f, 1f);
+            animator.setDuration(RUN);
+            animator.setInterpolator(CubicBezierInterpolator.EASE_BOTH);
+            animator.addUpdateListener(a -> {
                 progress = (float) a.getAnimatedValue();
                 invalidate();
             });
-            run.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    if (animator == run) {
-                        // not from inside the end: with the animations of the system off it would never return
-                        post(() -> {
-                            if (animator == run) {
-                                ShineButton.this.run();
-                            }
-                        });
-                    }
-                }
-            });
-            run.start();
+            animator.start();
+            postDelayed(run, RUN + PAUSE);
         }
 
         @Override
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
-            final ValueAnimator run = animator;
-            animator = null;
-            progress = 0f;
-            if (run != null) {
-                run.cancel();
+            removeCallbacks(run);
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
             }
+            progress = 0f;
         }
     }
 }

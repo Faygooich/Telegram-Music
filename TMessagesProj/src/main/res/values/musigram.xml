@@ -277,5 +277,5 @@
     <string name="MusigramSupport">Support the author</string>
     <string name="MusigramUpdate">Version %1$s is out</string>
     <string name="MusigramUpdateGet">Update</string>
-    <string name="MusigramUpdateAbout">Get it from GitHub and install it over this one, your login and settings will stay</string>
+    <string name="MusigramUpdateAbout">Install it over this one: your login and settings will stay</string>
 </resources>
