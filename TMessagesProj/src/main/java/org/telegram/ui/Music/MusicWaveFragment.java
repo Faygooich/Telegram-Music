@@ -47,7 +47,7 @@ import java.util.ArrayList;
 /** Musigram: the page of the wave. It is the player of the wave only: other music plays in the usual one. */
 public class MusicWaveFragment extends MusicFragment {
 
-    private static final int COVER = 290, COVER_RADIUS = 28;
+    private static final int COVER = 290;
     /** Height of the screen under which everything but the cover gets smaller. */
     private static final int COMPACT_UNDER = 740;
     /** Milliseconds from the start page to the player and back. */
@@ -83,6 +83,8 @@ public class MusicWaveFragment extends MusicFragment {
     private PillCover nextCover;
     private TrackActions actions;
     private MessageObject shown;
+    /** Of the cover that is shown: the user may have chosen another one in the look of the app. */
+    private int coverShape;
     private int dockHeight;
     private boolean resumed;
     private WaveStart start;
@@ -183,7 +185,7 @@ public class MusicWaveFragment extends MusicFragment {
         cover.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(COVER_RADIUS));
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Math.min(MusicUi.coverRadius(COVER), Math.min(view.getWidth(), view.getHeight()) / 2f));
             }
         });
         cover.setOnClickListener(v -> openPlayer());
@@ -343,7 +345,7 @@ public class MusicWaveFragment extends MusicFragment {
     private void requestCover(MessageObject track) {
         MusicCovers.request(track, () -> {
             if (shown == track && cover != null) {
-                MusicUi.setRoundCover(cover, track, dp(COVER_RADIUS));
+                MusicUi.setCover(cover, track, true, COVER);
             }
         });
     }
@@ -682,10 +684,12 @@ public class MusicWaveFragment extends MusicFragment {
             coverScale = scale;
             MusicUi.animateScale(cover, scale);
         }
-        if (track != null && shown != track) {
+        if (track != null && (shown != track || coverShape != MusicUi.coverShape())) {
             title.setText(MusicUi.title(track));
             artist.setText(MusicUi.artist(track));
-            MusicUi.setRoundCover(cover, track, dp(COVER_RADIUS));
+            coverShape = MusicUi.coverShape();
+            cover.invalidateOutline();
+            MusicUi.setCover(cover, track, true, COVER);
             cover.setContentDescription(MusicUi.title(track) + ", " + MusicUi.artist(track));
             requestCover(track);
         }

@@ -393,11 +393,6 @@ public final class MusicUi {
         return setCover(view, track, large, (int) coverRadius(size));
     }
 
-    /** A large cover with corners of its own, the same in every look. */
-    static void setRoundCover(BackupImageView view, MessageObject track, int radius) {
-        setCover(view, track, true, radius);
-    }
-
     /** A small cover in a pill is a circle in every look: the corners of a square would stick out of its round end. */
     static void setPillCover(BackupImageView view, MessageObject track, float size) {
         setCover(view, track, false, dp(size) / 2);
