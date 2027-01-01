@@ -30,7 +30,7 @@ public class MusicAlbumFragment extends MusicFragment {
     private TextView title;
     private ImageView backButton, addButton, menuButton;
     /** The first row of the list; it is made once, for the cover not to blink. */
-    private LinearLayout top;
+    private LinearLayout top, buttons;
     private BackupImageView cover;
     private TextView name, info, listenButton, shuffleButton;
     private DownloadButton downloadButton;
@@ -92,13 +92,10 @@ public class MusicAlbumFragment extends MusicFragment {
         info = MusicUi.label(context, 15, false);
         info.setGravity(Gravity.CENTER);
         top.addView(info, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 7, 24, 0));
-        final LinearLayout buttons = new LinearLayout(context);
         listenButton = MusicUi.pill(context, R.drawable.musigram_play, getString(R.string.MusigramListen), true, () -> playAll(false));
         shuffleButton = MusicUi.pill(context, R.drawable.musigram_shuffle, getString(R.string.MusigramShuffle), false, () -> playAll(true));
-        buttons.addView(listenButton, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 0, 0, 4, 0));
-        buttons.addView(shuffleButton, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 4, 0, 0, 0));
         downloadButton = new DownloadButton(this, dialogId, id);
-        buttons.addView(downloadButton, LayoutHelper.createLinear(46, LayoutHelper.MATCH_PARENT, 0f, 8, 0, 0, 0));
+        buttons = glassButtons(context, listenButton, shuffleButton, downloadButton);
         top.addView(buttons, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 12, 18, 12, 14));
         update();
     }
@@ -112,8 +109,9 @@ public class MusicAlbumFragment extends MusicFragment {
         MusicUi.tint(backButton, MusicUi.text());
         MusicUi.tint(addButton, MusicUi.text());
         MusicUi.tint(menuButton, MusicUi.text());
-        MusicUi.stylePill(listenButton, true);
-        MusicUi.stylePill(shuffleButton, false);
+        MusicUi.evenGlass(buttons, 23, MusicUi.background(), glassColors());
+        MusicUi.styleGlassButton(listenButton);
+        MusicUi.styleGlassButton(shuffleButton);
         downloadButton.updateColors();
     }
 

@@ -26,6 +26,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
@@ -37,7 +38,7 @@ import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.SeekBarView;
+import org.telegram.ui.Components.ScaleStateListAnimator;
 
 import java.util.ArrayList;
 
@@ -53,22 +54,20 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
 
     private final BaseFragment fragment;
     private final TrackActions actions;
-    private final TextView from, title, artist, position, duration, next;
+    private final TextView from, title, artist, next;
     private final BackupImageView cover;
     private final PillCover nextCover;
     private final CoverFrame coverFrame;
     private final LyricsView lyrics;
-    private final ImageView words;
     private boolean wordsShown;
     private Runnable swipeViews;
-    private final DownloadBadge download;
+    private final TrackExtras extras;
     private final GradientDrawable backdrop;
     private int backdropColor = MusicUi.card(), backdropTarget = MusicUi.card();
     private ValueAnimator backdropAnimator;
-    private final ImageView like, shuffle, repeat, play, timer;
-    private final SeekBarView seek;
+    private final ImageView like, shuffle, repeat, play;
+    private final TrackSeekBar seek;
     private MessageObject shown;
-    private boolean seeking;
 
     public MusicPlayerSheet(BaseFragment fragment) {
         super(fragment.getParentActivity(), false);
@@ -128,7 +127,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         final FrameLayout stage = new FrameLayout(context);
         stage.setClipChildren(false);
         stage.addView(coverFrame, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        lyrics = new LyricsView(context);
+        lyrics = new LyricsView(context, MusicUi.text(), MusicUi.gray());
         lyrics.setVisibility(View.GONE);
         // the stage lets the cover out of its bounds, this frame keeps the scrolled words inside
         final FrameLayout lyricsFrame = new FrameLayout(context);
@@ -180,36 +179,9 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         layout.addView(names, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         // the progress
-        seek = new SeekBarView(context, null);
-        seek.setReportChanges(true);
-        seek.setColors(MusicUi.line(), MusicUi.bright());
-        position = MusicUi.label(context, 13, false);
-        duration = MusicUi.label(context, 13, false);
-        seek.setDelegate(new SeekBarView.SeekBarViewDelegate() {
-            @Override
-            public void onSeekBarDrag(boolean stop, float progress) {
-                final MessageObject track = MusicUi.playing();
-                if (track == null) {
-                    return;
-                }
-                if (stop) {
-                    MediaController.getInstance().seekToProgress(track, progress);
-                }
-                position.setText(MusicUi.time(track.getDuration() * progress));
-            }
-
-            @Override
-            public void onSeekBarPressed(boolean pressed) {
-                seeking = pressed;
-            }
-        });
-        layout.addView(seek, margins(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 38), -16, -16));
-        final FrameLayout times = new FrameLayout(context);
-        position.setTextColor(MusicUi.gray());
-        duration.setTextColor(MusicUi.gray());
-        times.addView(position, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT));
-        times.addView(duration, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT));
-        layout.addView(times, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        seek = new TrackSeekBar(context, MusicUi.bright(), MusicUi.gray());
+        seek.setPadding(dp(8), 0, dp(8), 0);
+        layout.addView(seek, margins(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 6, 0, 0), -8, -8));
 
         // the buttons
         final LinearLayout controls = new LinearLayout(context);
@@ -244,13 +216,14 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         controls.addView(following, LayoutHelper.createLinear(58, 58));
         controls.addView(new View(context), LayoutHelper.createLinear(0, 1, 1f));
         controls.addView(repeat, LayoutHelper.createLinear(48, 48));
-        layout.addView(controls, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 16));
+        layout.addView(controls, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 10, 0, 14));
 
         // what is next
         final LinearLayout nextRow = new LinearLayout(context);
         nextRow.setGravity(Gravity.CENTER_VERTICAL);
         nextRow.setPadding(dp(7), 0, dp(14), 0);
-        nextRow.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(26), MusicUi.background(), Theme.blendOver(MusicUi.background(), MusicUi.ripple())));
+        MusicUi.evenGlass(nextRow, 26, MusicUi.card(), MusicDock.Colors.ofCard());
+        ScaleStateListAnimator.apply(nextRow, 0.06f, 1.2f);
         nextRow.setContentDescription(getString(R.string.MusigramQueueSource));
         nextRow.setOnClickListener(v -> new QueueSheet(fragment, this::dismiss).show());
         nextCover = new PillCover(context, 38);
@@ -261,33 +234,9 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         nextRow.addView(MusicUi.icon(context, R.drawable.musigram_queue, MusicUi.gray()), LayoutHelper.createLinear(24, 24));
         layout.addView(nextRow, margins(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 52), -8, -8));
 
-        final LinearLayout extras = new LinearLayout(context);
-        timer = MusicUi.button(context, R.drawable.musigram_timer, R.string.MusigramSleep, () -> MusicProfileFragment.showSleepTimer(context));
-        // the sign itself is the button: an arrow, then a ring, then a check
-        download = new DownloadBadge(context, this::updateCover);
-        download.setPadding(dp(11), dp(11), dp(11), dp(11));
-        download.setBackground(Theme.createSelectorDrawable(MusicUi.ripple(), 1));
-        download.setOnClickListener(v -> {
-            final MessageObject track = MusicUi.playing();
-            if (track != null && TrackActions.isOnServer(track)) {
-                actions.downloadOrTell(track);
-            }
-        });
-        final ImageView share = MusicUi.button(context, R.drawable.musigram_share, R.string.MusigramShare, () -> {
-            final MessageObject track = MusicUi.playing();
-            if (track != null) {
-                actions.share(track);
-            }
-        });
-        MusicUi.tint(share, MusicUi.gray());
-        words = MusicUi.button(context, R.drawable.musigram_lyrics, R.string.MusigramLyrics, this::toggleWords);
-        MusicUi.tint(words, MusicUi.gray());
-        for (View view : new View[]{timer, words, download, share}) {
-            final FrameLayout cell = new FrameLayout(context);
-            cell.addView(view, LayoutHelper.createFrame(48, 48, Gravity.CENTER));
-            extras.addView(cell, LayoutHelper.createLinear(0, 48, 1f));
-        }
-        layout.addView(extras, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
+        extras = new TrackExtras(context, actions, MusicUi.gray(), MusicUi.accent(), MusicUi.ripple(), this::toggleWords, this::updateCover);
+        MusicUi.evenGlass(extras, 24, MusicUi.card(), MusicDock.Colors.ofCard());
+        layout.addView(extras, margins(LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 8, 0, 0), -8, -8));
 
         // what goes with the finger to the side is what is seen: the cover or the words
         swipeViews = () -> frame.setViews(wordsShown ? lyricsFrame : cover, seek, controls);
@@ -377,7 +326,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
             title.setText(MusicUi.title(track));
             artist.setText(MusicUi.artist(track));
             MusicUi.setCover(cover, track, true, 400f);
-            download.set(track);
+            extras.set(track);
             if (wordsShown) {
                 lyrics.set(track);
             }
@@ -388,8 +337,11 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         play.setImageResource(running ? R.drawable.musigram_pause : R.drawable.musigram_play);
         play.setContentDescription(getString(running ? R.string.MusigramPause : R.string.MusigramPlay));
         MusicUi.tint(shuffle, SharedConfig.shuffleMusic ? MusicUi.accent() : MusicUi.gray());
+        final boolean wave = MusicWave.isCurrent(); // its order is not to be shuffled
+        shuffle.setEnabled(!wave);
+        shuffle.setAlpha(wave ? 0.35f : 1f);
         MusicUi.tint(repeat, SharedConfig.repeatMode == 2 ? MusicUi.accent() : MusicUi.gray());
-        MusicUi.tint(timer, MusicController.getSleepMinutes() > 0 ? MusicUi.accent() : MusicUi.gray());
+        extras.updateTimer();
         updateLike();
         updateProgress();
 
@@ -412,7 +364,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         wordsShown = !wordsShown;
         fade(coverFrame, !wordsShown, 0.88f, 0);
         fade(lyrics, wordsShown, 1f, dp(28));
-        MusicUi.tint(words, wordsShown ? MusicUi.accent() : MusicUi.gray());
+        extras.setWords(wordsShown);
         swipeViews.run();
         if (wordsShown && shown != null) {
             lyrics.set(shown);
@@ -421,7 +373,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
     }
 
     /** The cover steps back while the words come up over it, and the other way round. */
-    private static void fade(View view, boolean show, float scale, float shift) {
+    static void fade(View view, boolean show, float scale, float shift) {
         view.animate().cancel();
         if (show && view.getVisibility() != View.VISIBLE) {
             view.setAlpha(0f);
@@ -472,13 +424,9 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
 
     private void updateProgress() {
         final MessageObject track = MusicUi.playing();
-        if (track == null || seeking) {
-            return;
+        if (track != null) {
+            seek.update(track);
         }
-        seek.setProgress(track.audioProgress);
-        seek.setBufferedProgress(track.bufferedProgress);
-        position.setText(MusicUi.time(track.audioProgressSec));
-        duration.setText(MusicUi.time(track.getDuration()));
     }
 
     @Override

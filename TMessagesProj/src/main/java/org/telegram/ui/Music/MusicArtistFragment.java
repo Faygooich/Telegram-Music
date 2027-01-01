@@ -97,15 +97,10 @@ public class MusicArtistFragment extends MusicFragment {
         bar.addView(menuButton, LayoutHelper.createLinear(48, 48));
         header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 60));
 
-        final LinearLayout buttons = new LinearLayout(context);
-        buttons.setPadding(dp(12), dp(4), dp(12), dp(12));
         listenButton = MusicUi.pill(context, R.drawable.musigram_play, getString(R.string.MusigramListen), true, () -> playAll(false));
         shuffleButton = MusicUi.pill(context, R.drawable.musigram_shuffle, getString(R.string.MusigramShuffle), false, () -> playAll(true));
-        buttons.addView(listenButton, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 0, 0, 4, 0));
-        buttons.addView(shuffleButton, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 4, 0, 0, 0));
         downloadButton = new DownloadButton(this, dialogId, PlaylistDownload.WHOLE);
-        buttons.addView(downloadButton, LayoutHelper.createLinear(46, LayoutHelper.MATCH_PARENT, 0f, 8, 0, 0, 0));
-        header.addView(buttons, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 62));
+        addHeaderButtons(context, listenButton, shuffleButton, downloadButton);
         updateTitle();
     }
 
@@ -117,8 +112,8 @@ public class MusicArtistFragment extends MusicFragment {
         MusicUi.tint(backButton, MusicUi.text());
         MusicUi.tint(addButton, MusicUi.text());
         MusicUi.tint(menuButton, MusicUi.text());
-        MusicUi.stylePill(listenButton, true);
-        MusicUi.stylePill(shuffleButton, false);
+        MusicUi.styleGlassButton(listenButton);
+        MusicUi.styleGlassButton(shuffleButton);
         downloadButton.updateColors();
     }
 

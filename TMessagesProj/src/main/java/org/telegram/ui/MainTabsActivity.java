@@ -42,21 +42,22 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.ui.Music.MusicFragment;
 import org.telegram.ui.Music.MusicHomeFragment;
-import org.telegram.ui.Music.MusicPlayerSheet;
 import org.telegram.ui.Music.MusicProfileFragment;
 import org.telegram.ui.Music.MusicSearchFragment;
 import org.telegram.ui.Music.MusicUi;
+import org.telegram.ui.Music.MusicWaveFragment;
 
 /**
- * Musigram: the main screen. Three pages (music, search, profile) and one panel over them: the mini player with the tabs
+ * Musigram: the main screen. Four pages (wave, music, search, profile) and one panel over them: the mini player with the tabs
  * under it. The tabs leave when a list is scrolled down, the mini player stays.
  */
 public class MainTabsActivity extends ViewPagerActivity implements NotificationCenter.NotificationCenterDelegate {
 
-    public static final int TABS_COUNT = 3;
-    public static final int POSITION_MUSIC = 0;
-    public static final int POSITION_SEARCH = 1;
-    public static final int POSITION_PROFILE = 2;
+    public static final int TABS_COUNT = 4;
+    public static final int POSITION_WAVE = 0;
+    public static final int POSITION_MUSIC = 1;
+    public static final int POSITION_SEARCH = 2;
+    public static final int POSITION_PROFILE = 3;
 
     private static final int[] PLAYER_EVENTS = {
         NotificationCenter.messagePlayingDidStart, NotificationCenter.messagePlayingDidReset,
@@ -64,6 +65,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     };
 
     private MusicDock dock;
+    private final MusicDock.Colors colors = new MusicDock.Colors();
     private final GlassTabView[] tabs = new GlassTabView[TABS_COUNT];
     private int insetBottom;
     private boolean keyboardShown;
@@ -92,6 +94,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             public int getBottomOffset(int tag) {
                 return insetBottom + MusicUi.dockHeight(true, tabsCollapsed);
             }
+
+            @Override
+            public int getTopOffset(int tag) {
+                return AndroidUtilities.statusBarHeight;
+            }
         });
     }
 
@@ -108,7 +115,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     protected BaseFragment createBaseFragmentAt(int position) {
         final MusicFragment fragment;
-        if (position == POSITION_SEARCH) {
+        if (position == POSITION_WAVE) {
+            fragment = new MusicWaveFragment();
+        } else if (position == POSITION_SEARCH) {
             fragment = new MusicSearchFragment();
         } else if (position == POSITION_PROFILE) {
             fragment = new MusicProfileFragment();
@@ -147,9 +156,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     public View createView(Context context) {
         super.createView(context);
 
-        tabs[POSITION_MUSIC] = GlassTabView.createMainTab(context, MusicDock.COLORS, GlassTabView.TabAnimation.MUSIC, R.string.MusigramTabMusic);
-        tabs[POSITION_SEARCH] = GlassTabView.createMainTab(context, MusicDock.COLORS, GlassTabView.TabAnimation.MUSIC_SEARCH, R.string.MusigramTabSearch);
-        tabs[POSITION_PROFILE] = GlassTabView.createMainTab(context, MusicDock.COLORS, GlassTabView.TabAnimation.SETTINGS, R.string.MusigramTabSettings);
+        tabs[POSITION_WAVE] = GlassTabView.createMainTab(context, colors, GlassTabView.TabAnimation.MUSIC_WAVE, R.string.MusigramTabWave);
+        tabs[POSITION_MUSIC] = GlassTabView.createMainTab(context, colors, GlassTabView.TabAnimation.MUSIC, R.string.MusigramTabMusic);
+        tabs[POSITION_SEARCH] = GlassTabView.createMainTab(context, colors, GlassTabView.TabAnimation.MUSIC_SEARCH, R.string.MusigramTabSearch);
+        tabs[POSITION_PROFILE] = GlassTabView.createMainTab(context, colors, GlassTabView.TabAnimation.SETTINGS, R.string.MusigramTabSettings);
         for (int i = 0; i < TABS_COUNT; i++) {
             final int position = i;
             tabs[i].setOnClickListener(v -> openTab(position));
@@ -158,7 +168,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             MusicProfileFragment.showAccounts(this);
             return true;
         });
-        dock = new MusicDock(context, this, () -> new MusicPlayerSheet(this).show(), tabs);
+        dock = new MusicDock(context, this, () -> openTab(POSITION_WAVE), colors, tabs);
         dock.getTabsLayout().addTabToIgnoreClick(tabs[POSITION_PROFILE]);
 
         glassColor.setColor(MusicUi.background());
@@ -171,6 +181,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         contentView.setBackgroundColor(MusicUi.background());
         selectTab(viewPager.getCurrentPosition(), false);
+        updateWave();
         updatePlayer();
         return contentView;
     }
@@ -337,8 +348,21 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabs[POSITION_PROFILE].setCounter(MusicUpdate.isUnseen() ? "1" : null, true, animated);
     }
 
+    /** The panel takes the colors of the wave as its page comes. */
+    private void updateWave() {
+        if (dock != null) {
+            dock.setWave(viewPager.getPositionVisibility(POSITION_WAVE));
+        }
+    }
+
+    @Override
+    protected void onViewPagerTabAnimationUpdate(boolean manual) {
+        updateWave();
+    }
+
     @Override
     protected void onViewPagerScrollEnd() {
+        updateWave();
         selectTab(viewPager.getCurrentPosition(), true);
         applyPendingQuery();
     }
@@ -475,7 +499,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     @Override
     public int getNavigationBarColor() {
-        return MusicUi.background();
+        final BaseFragment fragment = getCurrentVisibleFragment();
+        return fragment instanceof MusicWaveFragment ? fragment.getNavigationBarColor() : MusicUi.background();
     }
 
     @Override

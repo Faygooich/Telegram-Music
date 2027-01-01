@@ -203,6 +203,7 @@ public class MusicController extends BaseController implements NotificationCente
             likeTarget = null;
             playlistChanges.clear();
             forgetPlayed(currentAccount);
+            MusicWave.getInstance(currentAccount).cleanup();
             started = ready = loading = loadedOnce = catchingUp = wanted = false;
             state = new MusicDatabase.State();
             unsaved.clear();
@@ -557,8 +558,8 @@ public class MusicController extends BaseController implements NotificationCente
             return;
         }
         saveArchived();
-        if (archive && playingKey != null && playingKey.startsWith("mix" + currentAccount + "_")) {
-            // the mix that plays goes on without it
+        if (archive && playingKey != null && (playingKey.startsWith("mix" + currentAccount + "_") || MusicWave.getInstance(currentAccount).isPlaying())) {
+            // the mix or the wave that plays goes on without it
             if (dialogId == 0 || dialogId == LOCAL_ID) {
                 MediaController.getInstance().removeFromQueue(getSource(dialogId).tracks);
             } else {
@@ -1269,6 +1270,7 @@ public class MusicController extends BaseController implements NotificationCente
         final int token = ++lastLikeToken;
         likeTokens.put(document.id, token);
         applyLike(document, like);
+        MusicWave.getInstance(currentAccount).onLiked(track, like);
         final Utilities.Callback<Boolean> done = success -> {
             if (!isLatest(document, token)) {
                 return;
@@ -1276,6 +1278,7 @@ public class MusicController extends BaseController implements NotificationCente
             likeTokens.remove(document.id);
             if (!success) {
                 applyLike(document, !like);
+                MusicJournal.onLiked(track, !like);
                 failed.run();
             } else if (like && !contains(getLikedList().list, document)) {
                 refreshLiked(); // the list was not known when the heart was tapped
@@ -1823,6 +1826,28 @@ public class MusicController extends BaseController implements NotificationCente
         return result;
     }
 
+    /** For the wave: all copies of all songs, those of the profile apart. */
+    void takeKnown(ArrayList<MessageObject> ofChats, ArrayList<MessageObject> ofProfile) {
+        ofChats.addAll(library);
+        ofProfile.addAll(liked.tracks);
+    }
+
+    HashSet<Long> getArchivedIds() {
+        return new HashSet<>(archivedIds());
+    }
+
+    /** Playlists and artists of the user. */
+    HashSet<Long> getOwnIds() {
+        final HashSet<Long> result = new HashSet<>();
+        for (int i = 0; i < sources.size(); i++) {
+            final Source source = sources.valueAt(i);
+            if (source.type == TYPE_OWN || source.type == TYPE_ARTIST) {
+                result.add(source.dialogId);
+            }
+        }
+        return result;
+    }
+
     /** Playlists a track can be put to. */
     public ArrayList<Source> getEditablePlaylists() {
         return getEditable(TYPE_OWN);
@@ -1891,7 +1916,12 @@ public class MusicController extends BaseController implements NotificationCente
 
     /** @param albumId a topic of an artist, {@link MusicAlbums#NO_ALBUM} for a playlist or for no album */
     public void addToPlaylist(MessageObject track, long dialogId, int albumId, Utilities.Callback<Boolean> done) {
-        addToPlaylist(track, dialogId, albumId, false, startChange(track, dialogId, true, done));
+        addToPlaylist(track, dialogId, albumId, false, startChange(track, dialogId, true, success -> {
+            if (success) {
+                MusicWave.getInstance(currentAccount).onLiked(track, true);
+            }
+            done.run(success);
+        }));
     }
 
     /** Deletes the posts with the song from the channel of the playlist. */
@@ -1928,6 +1958,9 @@ public class MusicController extends BaseController implements NotificationCente
             AndroidUtilities.runOnUIThread(() -> {
                 if (error == null && currentGeneration == generation) {
                     onMessagesDeleted(ids, saved ? 0 : chat.id);
+                    if (dialogId == getLikeTarget()) {
+                        MusicJournal.onLiked(track, false);
+                    }
                 }
                 finish.run(error == null);
             });
@@ -2112,7 +2145,9 @@ public class MusicController extends BaseController implements NotificationCente
     static String playingKey;
     static CharSequence playingTitle;
     private static long queueDialogId;
-    private static int queueAccount, queueOffsetId, queueToken;
+    /** Changes with every new queue. */
+    static int queueToken;
+    private static int queueAccount, queueOffsetId;
     private static boolean queueHasMore, queueLoading;
 
     /**

@@ -633,6 +633,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         MODELS(R.raw.tab_models, R.raw.tab_models_reverse),
         MUSIC(R.raw.tab_music, R.raw.tab_music_reverse),
         MUSIC_SEARCH(TabAnimationType.STATIC, R.drawable.musigram_search),
+        MUSIC_WAVE(TabAnimationType.STATIC, R.drawable.musigram_wave),
         POLL(R.raw.tab_poll, R.raw.tab_poll_reverse),
         SYMBOLS(R.raw.tab_symbols, R.raw.tab_symbols_reverse),
         REPLIES(R.raw.tab_reply, R.raw.tab_reply_reverse),

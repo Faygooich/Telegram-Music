@@ -9,7 +9,6 @@ import android.content.Context;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -38,12 +37,10 @@ public class MusicHomeFragment extends MusicFragment {
     private int filter;
     private TextView title;
     private ImageView searchButton, addButton;
-    private HorizontalScrollView chipsScroll;
-    private LinearLayout chipsRow;
     /** The folders on screen from left to right, their names, and the tabs of them. */
     private final ArrayList<Integer> tabs = new ArrayList<>();
     private final ArrayList<String> tabNames = new ArrayList<>();
-    private final ArrayList<TextView> chips = new ArrayList<>();
+    private GlassTabs chips;
     private ImageView newFolderButton;
     private String overlayText;
     private int overlayTextId;
@@ -65,7 +62,7 @@ public class MusicHomeFragment extends MusicFragment {
 
     @Override
     protected int headerHeight() {
-        return dp(56 + 48);
+        return dp(56 + STRIP);
     }
 
     @Override
@@ -81,17 +78,11 @@ public class MusicHomeFragment extends MusicFragment {
         bar.addView(addButton, LayoutHelper.createLinear(48, 48));
         header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56));
 
-        chipsScroll = new HorizontalScrollView(context);
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        chipsScroll.setClipToPadding(false);
-        chipsScroll.setPadding(dp(12), dp(2), dp(12), 0);
-        chipsRow = new LinearLayout(context);
+        chips = addHeaderTabs(context);
         newFolderButton = MusicUi.button(context, R.drawable.musigram_add, R.string.MusigramNewFolder, () -> editFolder(0));
         newFolderButton.setPadding(dp(8), dp(8), dp(8), dp(8));
         tabs.clear();
         buildTabs();
-        chipsScroll.addView(chipsRow);
-        header.addView(chipsScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
         updateTitle();
         listView.setSwipe(new MusicListView.Swipe() {
             @Override
@@ -153,9 +144,8 @@ public class MusicHomeFragment extends MusicFragment {
     }
 
     private void updateChips() {
-        for (int i = 0; i < chips.size(); i++) {
-            MusicUi.styleChip(chips.get(i), tabs.get(i) == filter);
-        }
+        chips.setColors(MusicUi.gray(), MusicUi.accent(), MusicUi.soft());
+        chips.select(tabs.indexOf(filter));
         MusicUi.tint(newFolderButton, MusicUi.gray());
     }
 
@@ -180,23 +170,17 @@ public class MusicHomeFragment extends MusicFragment {
         tabNames.addAll(names);
         if (!tabs.contains(filter)) {
             filter = MusicController.FILTER_ALL;
-            chipsScroll.scrollTo(0, 0);
         }
-        chips.clear();
-        chipsRow.removeAllViews();
+        chips.setTabs(names, newFolderButton, index -> setFilter(tabs.get(index)));
         for (int i = 0; i < tabs.size(); i++) {
             final int id = tabs.get(i);
-            final TextView chip = MusicUi.chip(getContext(), names.get(i), () -> setFilter(id));
             if (id >= FILTERS.length) {
-                chip.setOnLongClickListener(v -> {
+                chips.getTab(i).setOnLongClickListener(v -> {
                     openFolderMenu(id, v);
                     return true;
                 });
             }
-            chips.add(chip);
-            chipsRow.addView(chip, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0, 0, 6, 0));
         }
-        chipsRow.addView(newFolderButton, LayoutHelper.createLinear(36, 36));
         updateChips();
     }
 
@@ -226,13 +210,7 @@ public class MusicHomeFragment extends MusicFragment {
     }
 
     private void showTab(int id) {
-        final int place = tabs.indexOf(id);
-        if (place < 0) {
-            return;
-        }
-        final View chip = chips.get(place);
-        // a tab that was just made has no place yet
-        chipsScroll.post(() -> chipsScroll.smoothScrollTo(chip.getLeft() - (chipsScroll.getWidth() - chip.getWidth()) / 2, 0));
+        chips.reveal(tabs.indexOf(id));
     }
 
     private void setFilter(int id) {
@@ -245,6 +223,7 @@ public class MusicHomeFragment extends MusicFragment {
         updateChips();
         updateList();
         listView.toTop(false);
+        listView.animate().setUpdateListener(animation -> glassEngine.invalidate());
         listView.animate().cancel();
         listView.setTranslationX(from);
         listView.setAlpha(0f);
@@ -252,7 +231,7 @@ public class MusicHomeFragment extends MusicFragment {
         showTab(id);
     }
 
-    /** Swipes over the list switch the folders, and the tabs after the last folder. A row that is swiped to the left goes to the archive instead. */
+    /** Swipes over the list switch the folders, and the tabs before the first folder and after the last one. A row that is swiped to the left goes to the archive instead. */
     private class FolderSwipe implements RecyclerView.OnItemTouchListener {
         private final int slop = dp(24);
         private float startX, startY;
@@ -300,7 +279,8 @@ public class MusicHomeFragment extends MusicFragment {
 
     @Override
     public boolean canParentTabsSlide(MotionEvent ev, boolean forward) {
-        return forward && tabs.indexOf(filter) == tabs.size() - 1 && (folderSwipe == null || !folderSwipe.onRow);
+        // a row that is swiped away goes to the left only
+        return forward ? tabs.indexOf(filter) == tabs.size() - 1 && (folderSwipe == null || !folderSwipe.onRow) : tabs.indexOf(filter) == 0;
     }
 
     @Override

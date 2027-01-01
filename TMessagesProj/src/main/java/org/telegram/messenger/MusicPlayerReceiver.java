@@ -73,6 +73,12 @@ public class MusicPlayerReceiver extends BroadcastReceiver {
                 case MusicPlayerService.NOTIFY_REPEAT:
                     SharedConfig.setRepeatMode((SharedConfig.repeatMode + 1) % 3);
                     break;
+                case MusicPlayerService.NOTIFY_DISLIKE:
+                    MusicWave.tapDislike();
+                    break;
+                case MusicPlayerService.NOTIFY_LIKE:
+                    MusicWave.tapLike();
+                    break;
                 case MusicPlayerService.NOTIFY_SHUFFLE:
                     if (SharedConfig.shuffleMusic) {
                         MediaController.getInstance().setPlaybackOrderType(0);

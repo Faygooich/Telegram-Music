@@ -1,6 +1,5 @@
 package org.telegram.ui.Music;
 
-import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.annotation.SuppressLint;
@@ -38,8 +37,8 @@ final class DownloadButton extends ImageView implements NotificationCenter.Notif
     }
 
     void updateColors() {
-        MusicUi.tint(this, MusicUi.accent());
-        setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(25), MusicUi.soft(), Theme.blendOver(MusicUi.soft(), 0x26FFFFFF)));
+        MusicUi.tint(this, MusicUi.text());
+        setBackground(Theme.createRadSelectorDrawable(MusicUi.ripple(), 23, 23));
     }
 
     private void update() {

@@ -59,6 +59,8 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
     public static final String NOTIFY_SEEK = "org.telegram.android.musicplayer.seek";
     public static final String NOTIFY_REPEAT = "org.telegram.android.musicplayer.repeat";
     public static final String NOTIFY_SHUFFLE = "org.telegram.android.musicplayer.shuffle";
+    public static final String NOTIFY_DISLIKE = "org.telegram.android.musicplayer.dislike";
+    public static final String NOTIFY_LIKE = "org.telegram.android.musicplayer.like";
 
     private static final int ID_NOTIFICATION = 5;
 
@@ -217,6 +219,10 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
                         if (AudioPlayerAlert.instance != null) {
                             AudioPlayerAlert.instance.updateRepeatButton();
                         }
+                    } else if (NOTIFY_DISLIKE.equals(action)) {
+                        MusicWave.tapDislike();
+                    } else if (NOTIFY_LIKE.equals(action)) {
+                        MusicWave.tapLike();
                     }
                     MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
                     if (messageObject != null) {
@@ -443,8 +449,8 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
             PendingIntent pendingPlaypause = PendingIntent.getBroadcast(getApplicationContext(), 0, new Intent(isPlaying ? NOTIFY_PAUSE : NOTIFY_PLAY).setComponent(new ComponentName(this, MusicPlayerReceiver.class)), fixIntentFlags(PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT));
             PendingIntent pendingNext = PendingIntent.getBroadcast(getApplicationContext(), 0, new Intent(NOTIFY_NEXT).setComponent(new ComponentName(this, MusicPlayerReceiver.class)), fixIntentFlags(PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT));
             PendingIntent pendingSeek = PendingIntent.getBroadcast(getApplicationContext(), 0, new Intent(NOTIFY_SEEK).setComponent(new ComponentName(this, MusicPlayerReceiver.class)), fixIntentFlags(PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT));
-            PendingIntent pendingRepeat = PendingIntent.getBroadcast(getApplicationContext(), 0, new Intent(NOTIFY_REPEAT).setComponent(new ComponentName(this, MusicPlayerReceiver.class)), fixIntentFlags(PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT));
-            PendingIntent pendingShuffle = PendingIntent.getBroadcast(getApplicationContext(), 0, new Intent(NOTIFY_SHUFFLE).setComponent(new ComponentName(this, MusicPlayerReceiver.class)), fixIntentFlags(PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT));
+            PendingIntent pendingRepeat = PendingIntent.getBroadcast(getApplicationContext(), 0, new Intent(outerAction(false)).setComponent(new ComponentName(this, MusicPlayerReceiver.class)), fixIntentFlags(PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT));
+            PendingIntent pendingShuffle = PendingIntent.getBroadcast(getApplicationContext(), 0, new Intent(outerAction(true)).setComponent(new ComponentName(this, MusicPlayerReceiver.class)), fixIntentFlags(PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT));
 
             Notification.MediaStyle mediaStyle = new Notification.MediaStyle().setMediaSession((android.media.session.MediaSession.Token) mediaSession.getSessionToken().getToken());
             if (messageObject.isMusic()) {
@@ -488,45 +494,31 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
                     bldr.addAction(new Notification.Action.Builder(R.drawable.ic_action_next, nextDescription, pendingNext).build());
                 }
             } else {
-                long actions = PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_SEEK_TO | PlaybackStateCompat.ACTION_SET_REPEAT_MODE | PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE;
+                long actions = PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_SEEK_TO | PlaybackStateCompat.ACTION_SET_REPEAT_MODE | (MusicWave.isCurrent() ? 0 : PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE);
                 if (messageObject.isMusic()) {
                     actions |= PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_SKIP_TO_NEXT;
                 }
                 if (messageObject.isMusic()) {
-                    int shuffleIcon = SharedConfig.shuffleMusic ? R.drawable.player_new_shuffle : R.drawable.player_new_shuffle_off;
                     playbackState.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
-                            NOTIFY_SHUFFLE, LocaleController.getString(R.string.ShuffleList), shuffleIcon).build());
+                            outerAction(true), outerTitle(true), outerIcon(true)).build());
                 }
                 playbackState.setState(isPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
                                 MediaController.getInstance().getPlayingMessageObject().audioProgressSec * 1000L,
                                 getPlaybackSpeed(isPlaying, messageObject))
                         .setActions(actions);
                 if (messageObject.isMusic()) {
-                    int repeatIcon;
-                    switch (SharedConfig.repeatMode) {
-                        case 1: repeatIcon = R.drawable.player_new_repeatall; break;
-                        case 2: repeatIcon = R.drawable.player_new_repeatone; break;
-                        default: repeatIcon = R.drawable.player_new_repeat_off; break;
-                    }
                     playbackState.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
-                            NOTIFY_REPEAT, LocaleController.getString(R.string.RepeatSong), repeatIcon).build());
+                            outerAction(false), outerTitle(false), outerIcon(false)).build());
                 }
                 final String playPauseTitle = isPlaying ? LocaleController.getString(R.string.AccActionPause) : LocaleController.getString(R.string.AccActionPlay);
                 if (messageObject.isMusic()) {
-                    int shuffleIcon = SharedConfig.shuffleMusic ? R.drawable.player_new_shuffle : R.drawable.player_new_shuffle_off;
-                    bldr.addAction(new Notification.Action.Builder(shuffleIcon, LocaleController.getString(R.string.ShuffleList), pendingShuffle).build());
+                    bldr.addAction(new Notification.Action.Builder(outerIcon(true), outerTitle(true), pendingShuffle).build());
                     bldr.addAction(new Notification.Action.Builder(R.drawable.ic_action_previous, previousDescription, pendingPrev).build());
                 }
                 bldr.addAction(new Notification.Action.Builder(isPlaying ? R.drawable.ic_action_pause : R.drawable.ic_action_play, playPauseTitle, pendingPlaypause).build());
                 if (messageObject.isMusic()) {
                     bldr.addAction(new Notification.Action.Builder(R.drawable.ic_action_next, nextDescription, pendingNext).build());
-                    int repeatIcon;
-                    switch (SharedConfig.repeatMode) {
-                        case 1: repeatIcon = R.drawable.player_new_repeatall; break;
-                        case 2: repeatIcon = R.drawable.player_new_repeatone; break;
-                        default: repeatIcon = R.drawable.player_new_repeat_off; break;
-                    }
-                    bldr.addAction(new Notification.Action.Builder(repeatIcon, LocaleController.getString(R.string.RepeatSong), pendingRepeat).build());
+                    bldr.addAction(new Notification.Action.Builder(outerIcon(false), outerTitle(false), pendingRepeat).build());
                 }
             }
 
@@ -721,6 +713,34 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
         }
     }
 
+    /** Musigram: the outer buttons are shuffle and repeat, in the wave a dislike and a like. */
+    private static String outerAction(boolean first) {
+        if (MusicWave.isCurrent()) {
+            return first ? NOTIFY_DISLIKE : NOTIFY_LIKE;
+        }
+        return first ? NOTIFY_SHUFFLE : NOTIFY_REPEAT;
+    }
+
+    private static String outerTitle(boolean first) {
+        if (MusicWave.isCurrent()) {
+            return LocaleController.getString(first ? R.string.MusigramWaveOff : R.string.MusigramWaveLike);
+        }
+        return LocaleController.getString(first ? R.string.ShuffleList : R.string.RepeatSong);
+    }
+
+    private static int outerIcon(boolean first) {
+        if (MusicWave.isCurrent()) {
+            return first ? R.drawable.musigram_dislike : MusicWave.isPlayingLiked() ? R.drawable.musigram_heart_filled : R.drawable.musigram_heart;
+        } else if (first) {
+            return SharedConfig.shuffleMusic ? R.drawable.player_new_shuffle : R.drawable.player_new_shuffle_off;
+        }
+        switch (SharedConfig.repeatMode) {
+            case 1: return R.drawable.player_new_repeatall;
+            case 2: return R.drawable.player_new_repeatone;
+            default: return R.drawable.player_new_repeat_off;
+        }
+    }
+
     private void updatePlaybackState(long seekTo) {
         if (Build.VERSION.SDK_INT < 21) {
             return;
@@ -730,27 +750,20 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
         if (MediaController.getInstance().isDownloadingCurrentMessage()) {
             playbackState.setState(PlaybackStateCompat.STATE_BUFFERING, 0, 1).setActions(0);
         } else {
-            long actions = PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_SEEK_TO | PlaybackStateCompat.ACTION_SET_REPEAT_MODE | PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE;
+            long actions = PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_SEEK_TO | PlaybackStateCompat.ACTION_SET_REPEAT_MODE | (MusicWave.isCurrent() ? 0 : PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE);
             MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
             if (messageObject != null && messageObject.isMusic()) {
                 actions |= PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_SKIP_TO_NEXT;
-                int shuffleIcon = SharedConfig.shuffleMusic ? R.drawable.player_new_shuffle : R.drawable.player_new_shuffle_off;
                 playbackState.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
-                        NOTIFY_SHUFFLE, LocaleController.getString(R.string.ShuffleList), shuffleIcon).build());
+                        outerAction(true), outerTitle(true), outerIcon(true)).build());
             }
             playbackState.setState(isPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
                             seekTo,
                             getPlaybackSpeed(isPlaying, messageObject))
                     .setActions(actions);
             if (messageObject != null && messageObject.isMusic()) {
-                int repeatIcon;
-                switch (SharedConfig.repeatMode) {
-                    case 1: repeatIcon = R.drawable.player_new_repeatall; break;
-                    case 2: repeatIcon = R.drawable.player_new_repeatone; break;
-                    default: repeatIcon = R.drawable.player_new_repeat_off; break;
-                }
                 playbackState.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
-                        NOTIFY_REPEAT, LocaleController.getString(R.string.RepeatSong), repeatIcon).build());
+                        outerAction(false), outerTitle(false), outerIcon(false)).build());
             }
         }
         mediaSession.setPlaybackState(playbackState.build());

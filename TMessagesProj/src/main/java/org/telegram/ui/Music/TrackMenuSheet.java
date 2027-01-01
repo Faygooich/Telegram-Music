@@ -13,6 +13,7 @@ import android.widget.TextView;
 
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
@@ -87,6 +88,11 @@ class TrackMenuSheet extends BottomSheet {
             if (music.isOfOwnArtist(track)) {
                 row(R.drawable.msg_delete, R.string.MusigramRemoveTrack, () -> actions.removeFromArtist(track));
             }
+        }
+        if (MusicWave.getInstance(track.currentAccount).isDisliked(track)) {
+            row(R.drawable.musigram_wave, R.string.MusigramWaveOn, () -> actions.allowInWave(track));
+        } else {
+            row(R.drawable.musigram_dislike, R.string.MusigramWaveOff, () -> actions.dislike(track));
         }
         row(R.drawable.musigram_note, R.string.MusigramArtist, () -> {
             leave.run();

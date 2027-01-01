@@ -16,7 +16,6 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
-import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -36,27 +35,55 @@ public class MusicDock extends FrameLayout {
     private static final int MARGIN = 8, TABS = 56, PLAYER = 54, MAX_WIDTH = 368;
 
     /** The glass and the tabs of Telegram in the colors of Musigram. */
-    public static final Theme.ResourcesProvider COLORS = new Theme.ResourcesProvider() {
+    public static final class Colors implements Theme.ResourcesProvider {
+        /** From 0 to 1: how much of the page of the wave is seen, the panel over it has its colors. */
+        private float wave;
+        private boolean onCard;
+
+        /** For the glass of a sheet, that stands on the color of the cards. */
+        static Colors ofCard() {
+            final Colors colors = new Colors();
+            colors.onCard = true;
+            return colors;
+        }
+
+        /** For what stands on the page of the wave itself. */
+        static Colors ofWave() {
+            final Colors colors = new Colors();
+            colors.wave = 1f;
+            return colors;
+        }
+
+        private int mix(int color, int overWave) {
+            return ColorUtils.blendARGB(color, overWave, wave);
+        }
+
         @Override
         public int getColor(int key) {
+            if (onCard && !MusicUi.isDark() && (key == Theme.key_glass_targetMainTabs || key == Theme.key_windowBackgroundWhite)) {
+                return MusicUi.background(); // white glass is not seen on a white card
+            }
             if (key == Theme.key_glass_tabSelected || key == Theme.key_glass_tabSelectedText) {
-                return MusicUi.accent();
+                return mix(MusicUi.accent(), 0xFFFFFFFF);
             } else if (key == Theme.key_glass_tabUnselected) {
-                return MusicUi.text();
+                return mix(MusicUi.text(), 0xFFF3C9CF);
             } else if (key == Theme.key_glass_targetMainTabs) {
-                return MusicUi.dock() | 0xFF000000;
+                return mix(MusicUi.dock() | 0xFF000000, WAVE);
             } else if (key == Theme.key_windowBackgroundWhite) {
-                return MusicUi.card();
+                return mix(MusicUi.card(), WAVE);
             }
             return Theme.getColor(key);
         }
 
         @Override
         public boolean isDark() {
-            return MusicUi.isDark();
+            return wave > 0.5f || MusicUi.isDark();
         }
-    };
+    }
 
+    private static final int WAVE = 0xFF5E1226;
+
+    private final Colors colors;
     private final Runnable openPlayer;
     private final MiniPlayerView player;
     private final FrameLayout pill;
@@ -69,9 +96,13 @@ public class MusicDock extends FrameLayout {
     private float startX, startY;
     private boolean pulling;
 
-    /** @param tabs null for a screen without the tab bar */
-    public MusicDock(Context context, BaseFragment fragment, Runnable openPlayer, GlassTabView[] tabs) {
+    /**
+     * @param colors of the tabs
+     * @param tabs null for a screen without the tab bar
+     */
+    public MusicDock(Context context, BaseFragment fragment, Runnable openPlayer, Colors colors, GlassTabView[] tabs) {
         super(context);
+        this.colors = colors;
         this.openPlayer = openPlayer;
         this.tabs = tabs;
         setWillNotDraw(false);
@@ -90,7 +121,7 @@ public class MusicDock extends FrameLayout {
         addView(pill, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, PLAYER + MARGIN * 2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, 0, 0, tabs == null ? 0 : TABS + MARGIN));
 
         if (tabs != null) {
-            tabsLayout = new MainTabsLayout(context, COLORS);
+            tabsLayout = new MainTabsLayout(context, colors);
             tabsLayout.setClipChildren(false);
             final int padding = dp(MARGIN + 4);
             tabsLayout.setPadding(padding, padding, padding, padding);
@@ -106,7 +137,7 @@ public class MusicDock extends FrameLayout {
         }
     }
 
-    /** A swipe up from the player or from the space around it opens the full player. */
+    /** A swipe up from the player or from the space around it does the same as a tap. */
     @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
         return pull(event);
@@ -154,8 +185,8 @@ public class MusicDock extends FrameLayout {
         }
     }
 
-    private static BlurredBackgroundDrawable glass(BlurredBackgroundDrawableViewFactory factory, View view, float radius) {
-        final BlurredBackgroundDrawable drawable = factory.create(view, BlurredBackgroundProviderImpl.mainTabs(COLORS));
+    private BlurredBackgroundDrawable glass(BlurredBackgroundDrawableViewFactory factory, View view, float radius) {
+        final BlurredBackgroundDrawable drawable = factory.create(view, BlurredBackgroundProviderImpl.mainTabs(colors));
         drawable.setRadius(dp(radius));
         drawable.setPadding(dp(MARGIN - 0.334f));
         view.setBackground(drawable);
@@ -180,8 +211,19 @@ public class MusicDock extends FrameLayout {
         invalidate();
     }
 
+    /** The page of the wave is a player itself: the small one leaves it. */
+    public void setWave(float visible) {
+        if (colors.wave == visible) {
+            return;
+        }
+        colors.wave = visible;
+        pill.setAlpha(1f - visible);
+        update();
+        updateTabColors();
+    }
+
     public void update() {
-        final boolean playing = MusicUi.playing() != null;
+        final boolean playing = MusicUi.playing() != null && colors.wave < 1f;
         if (playing != (pill.getVisibility() == VISIBLE)) {
             pill.setVisibility(playing ? VISIBLE : GONE);
             invalidate();
@@ -195,6 +237,10 @@ public class MusicDock extends FrameLayout {
 
     public void updateColors() {
         player.updateColors();
+        updateTabColors();
+    }
+
+    private void updateTabColors() {
         if (pillGlass != null) {
             pillGlass.updateColors();
         }
@@ -219,7 +265,7 @@ public class MusicDock extends FrameLayout {
             return;
         }
         final int height = getPaddingBottom() + dp(40);
-        final int color = MusicUi.background();
+        final int color = colors.mix(MusicUi.background(), WaveView.BOTTOM);
         if (fadeColor != color || fadeHeight != height) {
             fadeColor = color;
             fadeHeight = height;
@@ -229,6 +275,10 @@ public class MusicDock extends FrameLayout {
         canvas.translate(0, getHeight() - height);
         canvas.drawRect(0, 0, getWidth(), height, fade);
         canvas.restore();
+    }
+
+    static int tabsHeight() {
+        return dp(TABS + MARGIN);
     }
 
     /** Height of what stands over the bottom of a screen, without the inset of the system. */

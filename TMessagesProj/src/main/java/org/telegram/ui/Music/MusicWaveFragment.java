@@ -1,0 +1,588 @@
+package org.telegram.ui.Music;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.formatString;
+import static org.telegram.messenger.LocaleController.getString;
+
+import android.content.Context;
+import android.graphics.Outline;
+import android.graphics.drawable.Drawable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewOutlineProvider;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.telegram.messenger.MediaController;
+import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicWave;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.BackupImageView;
+import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.ScaleStateListAnimator;
+
+import java.util.ArrayList;
+
+/** Musigram: the page of the wave. It is also the player of the main screen: whatever plays is shown here. */
+public class MusicWaveFragment extends MusicFragment {
+
+    private static final int WHITE = 0xFFFFFFFF, ON_WHITE = 0xFFA3202F, PLAY = 0xFFDB3520, PALE = 0xFFF3C9CF, WORDS_ON = 0xFFFF9E8A, RIPPLE = 0x26FFFFFF;
+    private static final int COVER = 290, COVER_RADIUS = 28;
+    /** Height of the screen under which everything but the cover gets smaller. */
+    private static final int COMPACT_UNDER = 740;
+    /** Of the cover while the music is paused. */
+    private static final float PAUSED_SCALE = 0.88f;
+
+    private static final int[] MODES = {MusicWave.USUAL, MusicWave.FAVORITE, MusicWave.FORGOTTEN, MusicWave.UNKNOWN};
+    private static final int[] ABOUT = {R.string.MusigramWaveUsualAbout, R.string.MusigramWaveFavoriteAbout, R.string.MusigramWaveForgottenAbout, R.string.MusigramWaveUnknownAbout};
+
+    /** The colors of the bar with the tabs: the page has the same glass. */
+    private final MusicDock.Colors waveColors = MusicDock.Colors.ofWave();
+    private WaveView sea;
+    private LinearLayout page;
+    private GlassTabs modes;
+    private TrackSeekBar seek;
+    private TrackExtras extras;
+    private FrameLayout stage;
+    private LyricsView lyrics;
+    private boolean wordsShown;
+    private ImageView more;
+    private TextView place;
+    private Drawable repeatGlass, repeatOn;
+    private float coverScale = 1f;
+    private BackupImageView cover;
+    private ImageView emptyCover, dislike, previous, play, following, like, repeat;
+    private TextView title, artist, next;
+    private LinearLayout nextRow, controls;
+    private boolean compact;
+    private PillCover nextCover;
+    private TrackActions actions;
+    private MessageObject shown;
+    private boolean resumed;
+
+    /** Name of a mode of the wave. */
+    static String nameOf(int mode) {
+        return getString(mode == MusicWave.FAVORITE ? R.string.MusigramWaveFavorite : mode == MusicWave.FORGOTTEN ? R.string.MusigramWaveForgotten
+            : mode == MusicWave.UNKNOWN ? R.string.MusigramWaveUnknown : R.string.MusigramWaveUsual);
+    }
+
+    private MusicWave wave() {
+        return MusicWave.getInstance(currentAccount);
+    }
+
+    @Override
+    public boolean onFragmentCreate() {
+        getNotificationCenter().addObserver(this, NotificationCenter.musicWaveChanged);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.musicSleepTimerChanged);
+        getNotificationCenter().addObserver(this, NotificationCenter.moreMusicDidLoad);
+        return super.onFragmentCreate();
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        getNotificationCenter().removeObserver(this, NotificationCenter.musicWaveChanged);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.musicSleepTimerChanged);
+        getNotificationCenter().removeObserver(this, NotificationCenter.moreMusicDidLoad);
+        super.onFragmentDestroy();
+    }
+
+    @Override
+    protected void createContent(Context context) {
+        actions = new TrackActions(navigation(), BulletinFactory.of(navigation()), true);
+        shown = null;
+        listView.setVisibility(View.GONE);
+        sea = new WaveView(context, glassEngine::invalidate);
+        root.addView(sea, 0, MusicUi.fill());
+
+        final LinearLayout bar = new LinearLayout(context);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(18), 0, dp(4), 0);
+        final LinearLayout names = new LinearLayout(context);
+        names.setOrientation(LinearLayout.VERTICAL);
+        final TextView name = MusicUi.label(context, 24, true);
+        name.setText(getString(R.string.MusigramWave));
+        name.setTextColor(WHITE);
+        names.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        place = MusicUi.label(context, 13, false);
+        place.setTextColor(0xCCFFFFFF);
+        names.addView(place, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 1, 0, 0));
+        bar.addView(names, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 0, 0, 12, 0));
+        bar.addView(button(context, R.drawable.musigram_tune, R.string.MusigramWaveHidden, () -> navigation().presentFragment(new MusicWaveHiddenFragment())), LayoutHelper.createLinear(48, 48));
+        more = button(context, R.drawable.musigram_more, R.string.MusigramTrackMenu, () -> withTrack(this::openTrackMenu));
+        bar.addView(more, LayoutHelper.createLinear(48, 48));
+        header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56));
+
+        page = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                setCompact(MeasureSpec.getSize(heightMeasureSpec) < dp(COMPACT_UNDER));
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
+        };
+        compact = false;
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setClipChildren(false);
+        page.setClipToPadding(false);
+        root.addView(page, root.indexOfChild(header), MusicUi.fill());
+
+        final ArrayList<String> modeNames = new ArrayList<>();
+        for (int mode : MODES) {
+            modeNames.add(nameOf(mode));
+        }
+        modes = new GlassTabs(context);
+        modes.setColors(WHITE, ON_WHITE, WHITE);
+        modes.setTabs(modeNames, null, index -> {
+            wave().setMode(MODES[index]);
+            if (MusicUi.playing() != null && !wave().isPlaying()) {
+                startWave(); // instead of the other music
+            }
+        });
+        glass(modes, GlassTabs.HEIGHT / 2f);
+        page.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, GlassTabs.HEIGHT, 12, 4, 12, 0));
+
+        stage = new Square(context);
+        stage.setClipChildren(false);
+        cover = new BackupImageView(context);
+        cover.setElevation(dp(18));
+        cover.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(COVER_RADIUS));
+            }
+        });
+        cover.setOnClickListener(v -> openPlayer());
+        emptyCover = MusicUi.icon(context, R.drawable.musigram_wave, 0xE6FFFFFF);
+        emptyCover.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        emptyCover.setPadding(dp(64), dp(64), dp(64), dp(64));
+        emptyCover.setBackground(Theme.createRoundRectDrawable(dp(COVER_RADIUS), 0x1FFFFFFF));
+        stage.addView(cover);
+        stage.addView(emptyCover);
+        // the words take the place of the cover
+        lyrics = new LyricsView(context, WHITE, 0x99FFFFFF);
+        lyrics.setVisibility(View.GONE);
+        wordsShown = false;
+        final FrameLayout middle = new FrameLayout(context);
+        middle.setClipChildren(false);
+        middle.addView(stage, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        middle.addView(lyrics, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, 28, 0, 28, 0));
+        page.addView(middle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f, 0, 10, 0, 10));
+
+        title = MusicUi.label(context, 30, true);
+        artist = MusicUi.label(context, 16, false);
+        for (TextView view : new TextView[]{title, artist}) {
+            view.setTextColor(WHITE);
+            view.setGravity(Gravity.CENTER);
+        }
+        page.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 38, 20, 0, 20, 0));
+        page.addView(artist, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 22, 20, 2, 20, 0));
+        seek = new TrackSeekBar(context, WHITE, 0xCCFFFFFF);
+        seek.setPadding(dp(28), 0, dp(28), 0);
+        page.addView(seek, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 8, 0, 0));
+
+        controls = new LinearLayout(context);
+        controls.setGravity(Gravity.CENTER);
+        dislike = button(context, R.drawable.musigram_dislike, R.string.MusigramWaveOff, () -> {
+            if (wave().isPlaying()) {
+                withTrack(actions::dislike);
+            }
+        });
+        previous = button(context, R.drawable.musigram_prev, R.string.MusigramPrevTrack, () -> MediaController.getInstance().playPreviousMessage());
+        following = button(context, R.drawable.musigram_next, R.string.MusigramNextTrack, () -> MediaController.getInstance().playNextMessage());
+        like = button(context, R.drawable.musigram_heart, R.string.MusigramAddToProfile, () -> withTrack(track -> {
+            actions.tapHeart(track);
+            updateLike();
+        }));
+        like.setOnLongClickListener(v -> {
+            withTrack(actions::addToPlaylist);
+            return true;
+        });
+        MusicUi.holdForSpeed(previous, false);
+        MusicUi.holdForSpeed(following, true);
+        for (ImageView view : new ImageView[]{dislike, previous, following, like}) {
+            view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            final int padding = dp(view == previous || view == following ? 9 : 13);
+            view.setPadding(padding, padding, padding, padding);
+        }
+        play = MusicUi.icon(context, R.drawable.musigram_play, PLAY);
+        play.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        play.setPadding(dp(21), dp(21), dp(21), dp(21));
+        play.setBackground(Theme.createSimpleSelectorCircleDrawable(dp(84), WHITE, 0xFFFFE3DE));
+        play.setOnClickListener(v -> {
+            if (MusicUi.playing() != null) {
+                MusicController.togglePlayback();
+            } else {
+                startWave();
+            }
+        });
+        ScaleStateListAnimator.apply(play);
+        controls.addView(dislike, LayoutHelper.createLinear(50, 50));
+        controls.addView(previous, LayoutHelper.createLinear(54, 54, 0f, 8, 0, 8, 0));
+        controls.addView(play, LayoutHelper.createLinear(84, 84));
+        controls.addView(following, LayoutHelper.createLinear(54, 54, 0f, 8, 0, 8, 0));
+        controls.addView(like, LayoutHelper.createLinear(50, 50));
+        controls.setClipChildren(false);
+        page.addView(controls, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 84, 0, 8, 0, 14));
+
+        final LinearLayout bottom = new LinearLayout(context);
+        bottom.setClipChildren(false);
+        nextRow = new LinearLayout(context);
+        nextRow.setGravity(Gravity.CENTER_VERTICAL);
+        glass(nextRow, 28);
+        ScaleStateListAnimator.apply(nextRow, 0.06f, 1.2f);
+        nextRow.setPadding(dp(8), 0, dp(18), 0);
+        nextRow.setOnClickListener(v -> new QueueSheet(navigation(), () -> {}).show());
+        nextCover = new PillCover(context, 40);
+        nextRow.addView(nextCover, LayoutHelper.createLinear(40, 40));
+        next = MusicUi.label(context, 15, false);
+        next.setTextColor(WHITE);
+        nextRow.addView(next, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 12, 0, 12, 0));
+        nextRow.addView(MusicUi.icon(context, R.drawable.musigram_queue, WHITE), LayoutHelper.createLinear(24, 24));
+        bottom.addView(nextRow, LayoutHelper.createLinear(0, 56, 1f, 0, 0, 8, 0));
+        repeat = button(context, R.drawable.musigram_repeat, R.string.MusigramRepeat, () -> {
+            SharedConfig.setRepeatMode(SharedConfig.repeatMode == 2 ? 0 : 2);
+            updateRepeat();
+        });
+        repeatGlass = glass(repeat, 28);
+        ScaleStateListAnimator.apply(repeat, 0.06f, 1.2f);
+        repeatOn = Theme.createCircleDrawable(dp(56), WHITE);
+        bottom.addView(repeat, LayoutHelper.createLinear(56, 56));
+        page.addView(bottom, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56, 12, 0, 12, 0));
+
+        extras = new TrackExtras(context, actions, WHITE, WORDS_ON, RIPPLE, this::toggleWords, this::onFileReady);
+        extras.getDownload().setColors(WHITE, ON_WHITE, 0x40FFFFFF);
+        glass(extras, 24);
+        page.addView(extras, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 12, 8, 12, 0));
+    }
+
+    @Override
+    protected MusicDock.Colors glassColors() {
+        return waveColors;
+    }
+
+    private void toggleWords() {
+        if (!wordsShown && shown == null) {
+            return;
+        }
+        wordsShown = !wordsShown;
+        MusicPlayerSheet.fade(stage, !wordsShown, 0.88f, 0);
+        MusicPlayerSheet.fade(lyrics, wordsShown, 1f, dp(28));
+        extras.setWords(wordsShown);
+        if (wordsShown) {
+            lyrics.set(shown);
+            lyrics.reopen();
+        }
+    }
+
+    /** On a low screen the rest gets smaller, so that there is a place for the cover. Called while the page is measured. */
+    private void setCompact(boolean value) {
+        if (compact == value || extras == null) {
+            return;
+        }
+        compact = value;
+        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, value ? 23 : 30);
+        title.getLayoutParams().height = dp(value ? 30 : 38);
+        final int side = dp(value ? 64 : 84), padding = dp(value ? 16 : 21);
+        play.setPadding(padding, padding, padding, padding);
+        play.getLayoutParams().width = play.getLayoutParams().height = side;
+        final LinearLayout.LayoutParams row = (LinearLayout.LayoutParams) controls.getLayoutParams();
+        row.height = side;
+        row.topMargin = dp(value ? 0 : 8);
+        row.bottomMargin = dp(value ? 6 : 14);
+        ((LinearLayout.LayoutParams) seek.getLayoutParams()).topMargin = dp(value ? 2 : 8);
+        for (View view : new View[]{title, play, controls, seek}) {
+            view.forceLayout();
+        }
+    }
+
+    /** The whole file is here: it may have the words and a better cover. */
+    private void onFileReady() {
+        if (shown == null || lyrics == null) {
+            return;
+        }
+        if (wordsShown) {
+            lyrics.fileReady();
+        }
+        if (MusicCovers.find(shown, true) == null) {
+            requestCover(shown);
+        }
+    }
+
+    private void requestCover(MessageObject track) {
+        MusicCovers.request(track, () -> {
+            if (shown == track && cover != null) {
+                MusicUi.setRoundCover(cover, track, dp(COVER_RADIUS));
+            }
+        });
+    }
+
+    /** The sea is what is seen through the glass. */
+    @Override
+    protected void setupGlass() {
+        final WaveView sea = this.sea;
+        getBaseSimpleGlass().setViews(root, (View) null, getResourceProvider());
+        getBaseSimpleGlass().setCapture((canvas, position) -> sea.drawSea(canvas));
+    }
+
+    private void startWave() {
+        wave().toggle(() -> actions.say(R.raw.error, getString(R.string.MusigramWaveNothing)));
+    }
+
+    private static ImageView button(Context context, int icon, int description, Runnable onClick) {
+        final ImageView view = MusicUi.button(context, icon, description, onClick);
+        view.setBackground(Theme.createSelectorDrawable(RIPPLE, 1));
+        MusicUi.tint(view, WHITE);
+        return view;
+    }
+
+    /** Keeps the cover square, in the middle and not too large. */
+    private static class Square extends FrameLayout {
+        Square(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            final int side = MeasureSpec.makeMeasureSpec(Math.min(dp(COVER), Math.min(getMeasuredWidth() - dp(40), getMeasuredHeight())), MeasureSpec.EXACTLY);
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAt(i).measure(side, side);
+            }
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            for (int i = 0; i < getChildCount(); i++) {
+                final View child = getChildAt(i);
+                final int x = (getWidth() - child.getMeasuredWidth()) / 2, y = (getHeight() - child.getMeasuredHeight()) / 2;
+                child.layout(x, y, x + child.getMeasuredWidth(), y + child.getMeasuredHeight());
+            }
+        }
+    }
+
+    private void withTrack(org.telegram.messenger.Utilities.Callback<MessageObject> action) {
+        final MessageObject track = MusicUi.playing();
+        if (track != null) {
+            action.run(track);
+        }
+    }
+
+    private void openPlayer() {
+        if (MusicUi.playing() != null) {
+            new MusicPlayerSheet(navigation()).show();
+        }
+    }
+
+    @Override
+    protected ArrayList<MusicListView.Item> buildItems() {
+        return new ArrayList<>();
+    }
+
+    @Override
+    protected void updateInsets() {
+        super.updateInsets();
+        if (page != null) {
+            page.setPadding(0, insetTop + headerHeight(), 0, insetBottom + MusicDock.tabsHeight() + dp(8));
+        }
+    }
+
+    @Override
+    protected void updateColors() {
+        root.setBackgroundColor(WaveView.BOTTOM);
+        header.setBackground(null);
+    }
+
+    @Override
+    protected void updatePlayer() {
+        super.updatePlayer();
+        if (root == null || page == null) {
+            return;
+        }
+        final MusicWave wave = wave();
+        final MessageObject track = MusicUi.playing();
+        final boolean playing = track != null, ofWave = !playing || wave.isPlaying() || wave.isStarting(), running = MusicUi.isRunning();
+        sea.setRunning(running && resumed);
+        final CharSequence from = ofWave ? null : MusicController.getPlayingTitle();
+        place.setVisibility(ofWave ? View.GONE : View.VISIBLE);
+        if (!ofWave) {
+            place.setText(formatString(R.string.MusigramWaveOther, from != null ? from : MusicUi.peerName(track.currentAccount, track.getDialogId())));
+        }
+        play.setImageResource(running ? R.drawable.musigram_pause : R.drawable.musigram_play);
+        play.setContentDescription(getString(running ? R.string.MusigramPause : R.string.MusigramPlay));
+        play.setAlpha(wave.isStarting() ? 0.6f : 1f);
+        for (ImageView view : new ImageView[]{dislike, previous, following, like}) {
+            final boolean enabled = playing && (view != dislike || wave.isPlaying());
+            view.setEnabled(enabled);
+            view.setAlpha(enabled ? 1f : 0.4f);
+        }
+        final int mode = wave.getMode();
+        int selected = -1;
+        for (int i = 0; ofWave && i < MODES.length; i++) {
+            if (MODES[i] == mode) {
+                selected = i;
+            }
+        }
+        modes.select(selected);
+        seek.setVisibility(playing ? View.VISIBLE : View.INVISIBLE);
+        seek.update(track);
+        final float scale = running || !playing ? 1f : PAUSED_SCALE;
+        if (coverScale != scale) {
+            coverScale = scale;
+            cover.animate().scaleX(scale).scaleY(scale).setDuration(420).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
+        }
+        cover.setVisibility(track == null ? View.INVISIBLE : View.VISIBLE);
+        emptyCover.setVisibility(track == null ? View.VISIBLE : View.INVISIBLE);
+        if (track == null) {
+            title.setText(nameOf(mode));
+            for (int i = 0; i < MODES.length; i++) {
+                if (MODES[i] == mode) {
+                    artist.setText(getString(wave.isStarting() ? R.string.MusigramWaveStarting : ABOUT[i]));
+                }
+            }
+        } else if (shown != track) {
+            title.setText(MusicUi.title(track));
+            artist.setText(MusicUi.artist(track));
+            MusicUi.setRoundCover(cover, track, dp(COVER_RADIUS));
+            cover.setContentDescription(MusicUi.title(track) + ", " + MusicUi.artist(track));
+            requestCover(track);
+        }
+        if (shown != track) {
+            shown = track;
+            if (track != null) {
+                extras.set(track);
+            }
+            if (wordsShown) {
+                if (track == null) {
+                    toggleWords();
+                } else {
+                    lyrics.set(track);
+                }
+            }
+        }
+        extras.setVisibility(playing ? View.VISIBLE : View.INVISIBLE);
+        more.setVisibility(playing ? View.VISIBLE : View.GONE);
+        extras.updateTimer();
+        updateLike();
+        updateRepeat();
+        updateNext();
+    }
+
+    private void updateLike() {
+        if (shown != null) {
+            actions.showHeart(like, shown, WHITE);
+        }
+        MusicUi.tint(like, WHITE);
+    }
+
+    private void updateRepeat() {
+        final boolean on = SharedConfig.repeatMode == 2;
+        repeat.setSelected(on);
+        MusicUi.tint(repeat, on ? ON_WHITE : WHITE);
+        final Drawable background = on ? repeatOn : repeatGlass;
+        if (repeat.getBackground() != background) {
+            repeat.setBackground(background);
+            glassEngine.invalidate(); // what was under it is not kept while it is off
+        }
+    }
+
+    private void updateNext() {
+        final ArrayList<MessageObject> upNext = shown == null ? new ArrayList<>() : MediaController.getInstance().getUpNext();
+        nextRow.setVisibility(shown == null ? View.INVISIBLE : View.VISIBLE);
+        nextCover.setVisibility(upNext.isEmpty() ? View.GONE : View.VISIBLE);
+        if (upNext.isEmpty()) {
+            next.setText(getString(R.string.MusigramQueueEnd));
+            return;
+        }
+        final SpannableStringBuilder text = new SpannableStringBuilder(getString(R.string.MusigramNext));
+        text.setSpan(new ForegroundColorSpan(PALE), 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.append(MusicUi.title(upNext.get(0)));
+        next.setText(text);
+        nextCover.set(upNext.get(0));
+    }
+
+    @Override
+    protected void onLibraryUpdated() {
+        if (page != null) {
+            updateLike();
+        }
+    }
+
+    @Override
+    public void onResume() {
+        resumed = true;
+        super.onResume();
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        resumed = false;
+        if (sea != null) {
+            sea.setRunning(false);
+        }
+    }
+
+    @Override
+    public void clearViews() {
+        super.clearViews();
+        coverScale = 1f;
+        extras = null;
+        lyrics = null;
+        wordsShown = false;
+        page = null;
+        modes = null;
+        seek = null;
+        sea = null;
+        cover = null;
+        shown = null;
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.musicSleepTimerChanged) {
+            if (extras != null) {
+                extras.updateTimer();
+            }
+            return;
+        }
+        if (id == NotificationCenter.messagePlayingProgressDidChanged && seek != null) {
+            seek.update(MusicUi.playing());
+            if (wordsShown) {
+                lyrics.progress();
+            }
+        }
+        super.didReceivedNotification(id, account, args);
+    }
+
+    @Override
+    public boolean canParentTabsSlide(MotionEvent ev, boolean forward) {
+        return forward;
+    }
+
+    @Override
+    public boolean isLightStatusBar() {
+        return false;
+    }
+
+    @Override
+    public int getNavigationBarColor() {
+        return WaveView.BOTTOM;
+    }
+
+    @Override
+    public int getThemedColor(int key) {
+        return key == Theme.key_windowBackgroundGray ? WaveView.BOTTOM : super.getThemedColor(key);
+    }
+}

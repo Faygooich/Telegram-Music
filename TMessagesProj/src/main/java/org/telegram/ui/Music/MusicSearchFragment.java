@@ -13,7 +13,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -23,7 +22,6 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
 import org.telegram.messenger.MusicSong;
 import org.telegram.messenger.R;
-import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
 
@@ -47,8 +45,7 @@ public class MusicSearchFragment extends MusicFragment {
 
     private int scope = SCOPE_ALL;
     private int sourcePages;
-    private HorizontalScrollView scopesScroll;
-    private final TextView[] scopes = new TextView[SCOPES.length];
+    private GlassTabs scopes;
 
     private TextView title;
     private ImageView backButton, clearButton, searchIcon;
@@ -90,22 +87,16 @@ public class MusicSearchFragment extends MusicFragment {
         header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56));
 
         if (hasScopes()) {
-            scopesScroll = new HorizontalScrollView(context);
-            scopesScroll.setHorizontalScrollBarEnabled(false);
-            scopesScroll.setClipToPadding(false);
-            scopesScroll.setPadding(dp(12), dp(2), dp(12), 0);
-            final LinearLayout row = new LinearLayout(context);
-            for (int i = 0; i < SCOPES.length; i++) {
-                final int index = i;
-                scopes[i] = MusicUi.chip(context, getString(SCOPES[i]), () -> setScope(index));
-                row.addView(scopes[i], LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0, 0, 6, 0));
+            final ArrayList<String> names = new ArrayList<>();
+            for (int name : SCOPES) {
+                names.add(getString(name));
             }
-            scopesScroll.addView(row);
-            header.addView(scopesScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+            scopes = addHeaderTabs(context);
+            scopes.setTabs(names, null, this::setScope);
         }
 
         field = new FrameLayout(context);
-        field.setElevation(dp(3));
+        glass(field, 25);
         searchIcon = MusicUi.icon(context, R.drawable.musigram_search, MusicUi.gray());
         field.addView(searchIcon, LayoutHelper.createFrame(24, 24, Gravity.LEFT | Gravity.CENTER_VERTICAL, 15, 0, 0, 0));
         edit = new EditTextBoldCursor(context);
@@ -155,7 +146,6 @@ public class MusicSearchFragment extends MusicFragment {
     protected void updateColors() {
         super.updateColors();
         title.setTextColor(MusicUi.text());
-        field.setBackground(Theme.createRoundRectDrawable(dp(25), MusicUi.dock()));
         edit.setTextColor(MusicUi.text());
         edit.setHintTextColor(MusicUi.gray());
         edit.setCursorColor(MusicUi.accent());
@@ -172,7 +162,7 @@ public class MusicSearchFragment extends MusicFragment {
 
     @Override
     protected int headerHeight() {
-        return dp(hasScopes() ? 56 + 48 : 56);
+        return dp(hasScopes() ? 56 + STRIP : 56);
     }
 
     private void updateScopes() {
@@ -180,9 +170,8 @@ public class MusicSearchFragment extends MusicFragment {
             edit.setHint(getString(isSourcesOnly() ? R.string.MusigramSearchSourcesHint : R.string.MusigramSearchHint));
         }
         if (hasScopes()) {
-            for (int i = 0; i < scopes.length; i++) {
-                MusicUi.styleChip(scopes[i], i == scope);
-            }
+            scopes.setColors(MusicUi.gray(), MusicUi.accent(), MusicUi.soft());
+            scopes.select(scope);
         }
     }
 
@@ -197,8 +186,6 @@ public class MusicSearchFragment extends MusicFragment {
         final boolean hadTracks = !isSourcesOnly();
         scope = index;
         updateScopes();
-        final TextView chip = scopes[index];
-        scopesScroll.smoothScrollTo(chip.getLeft() - (scopesScroll.getWidth() - chip.getWidth()) / 2, 0);
         if (!hadTracks && !isSourcesOnly() && !query.isEmpty()) {
             search(0); // it was not asked for while only names were looked through
         }

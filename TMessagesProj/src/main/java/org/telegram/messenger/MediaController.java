@@ -3004,6 +3004,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         if (sameTrack && !isPaused) {
             // the same track keeps playing, only the queue around it is new
+            NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingPlayStateChanged, playingMessageObject.getId());
             return true;
         }
         return playMessage(current);
@@ -3140,6 +3141,55 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             currentPlaylistNum = index;
         }
         NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, 1);
+    }
+
+    /** All tracks of the queue in the order they are played. */
+    public ArrayList<MessageObject> getQueue() {
+        return new ArrayList<>(SharedConfig.shuffleMusic ? shuffledPlaylist : playlist);
+    }
+
+    /** From now on these tracks come after the current one and {@code keep} more; not for a shuffled queue. */
+    public void replaceUpNext(ArrayList<MessageObject> tracks, int keep) {
+        final int from = currentPlaylistNum + 1 + keep;
+        if (!musicQueue || SharedConfig.shuffleMusic || playingMessageObject == null || currentPlaylistNum < 0 || from > playlist.size()) {
+            return;
+        }
+        playlist.subList(from, playlist.size()).clear();
+        playlist.addAll(tracks);
+        checkIsNextMusicFileDownloaded(playingMessageObject.currentAccount);
+        NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, tracks.size());
+    }
+
+    /** The queue is again as it was, and plays from this track of it; not for a shuffled queue. */
+    void restoreQueue(ArrayList<MessageObject> tracks, MessageObject current) {
+        final int index = tracks.indexOf(current);
+        if (!musicQueue || SharedConfig.shuffleMusic || index < 0) {
+            return;
+        }
+        if (playingMessageObject != null) {
+            playingMessageObject.resetPlayingProgress();
+        }
+        playlist.clear();
+        playlist.addAll(tracks);
+        currentPlaylistNum = index;
+        playMusicAgain = true;
+        playMessage(current);
+    }
+
+    /** The file of the current track does not open: another copy of the song plays instead, or the next track when there is none. */
+    void replaceFailed(MessageObject copy) {
+        if (!musicQueue || SharedConfig.shuffleMusic || currentPlaylistNum < 0 || currentPlaylistNum >= playlist.size()) {
+            return;
+        }
+        if (copy != null) {
+            playlist.set(currentPlaylistNum, copy);
+            copy.resetPlayingProgress();
+            playMusicAgain = true;
+            playMessage(copy);
+        } else if (currentPlaylistNum + 1 < playlist.size()) {
+            playlist.remove(currentPlaylistNum--);
+            playNextMessageWithoutOrder(false);
+        }
     }
 
     /** Takes the tracks of a chat out of the queue; the one that plays stays. */
@@ -4421,6 +4471,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     public void onError(VideoPlayer player, Exception e) {
                         if (tag == playerNum) {
                             MusicJournal.onFailed(messageObject);
+                            MusicWave.onFailed(messageObject);
                         }
                     }
 
@@ -4797,6 +4848,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public void setPlaybackOrderType(int type) {
+        if (MusicWave.isCurrent()) {
+            return; // the order is what the wave is about
+        }
         boolean oldShuffle = SharedConfig.shuffleMusic;
         SharedConfig.setPlaybackOrderType(type);
         if (oldShuffle != SharedConfig.shuffleMusic) {

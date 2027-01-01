@@ -44,6 +44,16 @@ public class MusicSongTest {
         same("Кино", "Пачка сигарет", null, "Кино_-_Пачка_сигарет");
     }
 
+    /** An artist left out of the wave by the name is the one of the songs. */
+    @Test
+    public void artistByName() {
+        assertEquals(new MusicSong("Beyoncé", "Halo", 0, 0).artist(), MusicSong.artistOf("Beyonce"));
+        assertEquals(new MusicSong("Кино", "Кукушка", 0, 0).artist(), MusicSong.artistOf("КИНО "));
+        assertEquals(new MusicSong("Eminem feat. Dido", "Stan", 0, 0).artist(), MusicSong.artistOf("Eminem"));
+        assertNull(MusicSong.artistOf(null));
+        assertNull(MusicSong.artistOf(""));
+    }
+
     @Test
     public void versionsAreOtherSongs() {
         different("Queen", "Love of My Life", "Queen", "Love of My Life (Live)");

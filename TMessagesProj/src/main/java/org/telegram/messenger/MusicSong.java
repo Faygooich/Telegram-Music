@@ -45,6 +45,16 @@ public final class MusicSong {
         return track.musicSong;
     }
 
+    /** The first artist as in the {@link #key}: the same for all spellings, null when the tags do not tell the song. */
+    public String artist() {
+        return key == null ? null : key.substring(0, key.indexOf('\n'));
+    }
+
+    /** The same for a name as {@link #artist()} is for a song. */
+    static String artistOf(String name) {
+        return new MusicSong(name, "a", 0, 0).artist();
+    }
+
     public boolean isSame(MusicSong other) {
         return documentId != 0 && documentId == other.documentId || key != null && key.equals(other.key) && isClose(duration, other.duration);
     }

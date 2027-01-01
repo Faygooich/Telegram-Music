@@ -64,13 +64,13 @@ public class MusicStorageFragment extends MusicFragment {
     private int tab = PLAYLISTS;
     private TextView title;
     private ImageView backButton;
-    private final TextView[] chips = new TextView[TABS.length];
+    private GlassTabs chips;
     private Contents contents;
     private boolean loading, again;
 
     @Override
     protected int headerHeight() {
-        return dp(56 + 48);
+        return dp(56 + STRIP);
     }
 
     @Override
@@ -84,14 +84,12 @@ public class MusicStorageFragment extends MusicFragment {
         bar.addView(title, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 6, 0, 16, 0));
         header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56));
 
-        final LinearLayout row = new LinearLayout(context);
-        row.setPadding(dp(12), dp(4), dp(12), dp(8));
-        for (int i = 0; i < TABS.length; i++) {
-            final int index = i;
-            chips[i] = MusicUi.chip(context, getString(TABS[i]), () -> setTab(index));
-            row.addView(chips[i], LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0, 0, 6, 0));
+        final ArrayList<String> names = new ArrayList<>();
+        for (int name : TABS) {
+            names.add(getString(name));
         }
-        header.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+        chips = addHeaderTabs(context);
+        chips.setTabs(names, null, this::setTab);
     }
 
     @Override
@@ -103,9 +101,8 @@ public class MusicStorageFragment extends MusicFragment {
     }
 
     private void updateChips() {
-        for (int i = 0; i < chips.length; i++) {
-            MusicUi.styleChip(chips[i], i == tab);
-        }
+        chips.setColors(MusicUi.gray(), MusicUi.accent(), MusicUi.soft());
+        chips.select(tab);
     }
 
     private void setTab(int index) {

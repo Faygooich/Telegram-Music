@@ -47,9 +47,12 @@ class LyricsView extends ScrollView {
     /** The place in the song is not shown yet: it is taken at once, without a move. */
     private boolean follow;
     private ValueAnimator scroll;
+    private final int textColor, grayColor;
 
-    LyricsView(Context context) {
+    LyricsView(Context context, int textColor, int grayColor) {
         super(context);
+        this.textColor = textColor;
+        this.grayColor = grayColor;
         column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(0, dp(20), 0, dp(20));
@@ -97,7 +100,7 @@ class LyricsView extends ScrollView {
         lines = null;
         views.clear();
         column.removeAllViews();
-        add(text, 17, MusicUi.gray()).setGravity(Gravity.CENTER);
+        add(text, 17, grayColor).setGravity(Gravity.CENTER);
         toStart();
         // words that are found at once come without a flash of this text
         appear(150);
@@ -148,10 +151,10 @@ class LyricsView extends ScrollView {
         current = -1;
         touched = 0;
         if (lines == null) {
-            add(answer.plain, 18, MusicUi.text());
+            add(answer.plain, 18, textColor);
         } else {
             for (LyricsText.Line line : lines) {
-                final Row view = add(new Row(getContext()), line.text.isEmpty() ? "♪" : line.text, 22, MusicUi.gray());
+                final Row view = add(new Row(getContext(), textColor, grayColor), line.text.isEmpty() ? "♪" : line.text, 22, grayColor);
                 view.setTypeface(AndroidUtilities.bold());
                 view.setPadding(0, dp(7), 0, dp(7));
                 view.setLit(0f);
@@ -159,7 +162,7 @@ class LyricsView extends ScrollView {
                 views.add(view);
             }
         }
-        final TextView source = add(getString(answer.fromFile ? R.string.MusigramLyricsFromFile : R.string.MusigramLyricsFromLrclib), 13, MusicUi.gray());
+        final TextView source = add(getString(answer.fromFile ? R.string.MusigramLyricsFromFile : R.string.MusigramLyricsFromLrclib), 13, grayColor);
         source.setPadding(0, dp(18), 0, 0);
         toStart();
         appear(0);
@@ -255,11 +258,14 @@ class LyricsView extends ScrollView {
     /** A line of the song: the one that is sung grows a little and takes the bright color. */
     private static class Row extends TextView {
 
+        private final int textColor, grayColor;
         private float lit;
         private ValueAnimator animator;
 
-        Row(Context context) {
+        Row(Context context, int textColor, int grayColor) {
             super(context);
+            this.textColor = textColor;
+            this.grayColor = grayColor;
         }
 
         void light(boolean on, boolean animated) {
@@ -281,7 +287,7 @@ class LyricsView extends ScrollView {
 
         void setLit(float value) {
             lit = value;
-            setTextColor(ColorUtils.blendARGB(MusicUi.gray(), MusicUi.text(), value));
+            setTextColor(ColorUtils.blendARGB(grayColor, textColor, value));
             final float scale = 0.94f + 0.06f * value;
             setScaleX(scale);
             setScaleY(scale);

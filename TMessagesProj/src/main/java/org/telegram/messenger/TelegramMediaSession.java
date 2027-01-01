@@ -549,7 +549,7 @@ public class TelegramMediaSession {
                 | PlaybackStateCompat.ACTION_PLAY_PAUSE
                 | PlaybackStateCompat.ACTION_SEEK_TO
                 | PlaybackStateCompat.ACTION_SET_REPEAT_MODE
-                | PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE;
+                | (MusicWave.isCurrent() ? 0 : PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE);
         MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
         if (playing != null) {
             if (!MediaController.getInstance().isMessagePaused()) {
@@ -781,6 +781,10 @@ public class TelegramMediaSession {
             } else if (MusicPlayerService.NOTIFY_SHUFFLE.equals(action)) {
                 MediaController.getInstance().setPlaybackOrderType(SharedConfig.shuffleMusic ? 0 : 2);
                 updateShuffleMode();
+            } else if (MusicPlayerService.NOTIFY_DISLIKE.equals(action)) {
+                MusicWave.tapDislike();
+            } else if (MusicPlayerService.NOTIFY_LIKE.equals(action)) {
+                MusicWave.tapLike();
             }
         }
     }

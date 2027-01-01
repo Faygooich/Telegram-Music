@@ -29,6 +29,13 @@ public class MusicJournalTest {
         + "place TEXT, place_id INTEGER, place_title TEXT)";
     private static final String COLUMNS_1 = "id, started, listened, position, duration, finish, by_hand, artist, title, document, dialog, message, place, place_id, place_title";
 
+    /** What version 2 added. */
+    private static final String[] VERSION_2 = {
+        "ALTER TABLE plays ADD COLUMN expected REAL", "ALTER TABLE plays ADD COLUMN wave_mode INTEGER", "ALTER TABLE plays ADD COLUMN formula INTEGER",
+        "CREATE TABLE marks(id INTEGER PRIMARY KEY AUTOINCREMENT, kind INTEGER NOT NULL, created INTEGER NOT NULL, "
+            + "artist TEXT, title TEXT, duration INTEGER NOT NULL DEFAULT 0, document INTEGER NOT NULL DEFAULT 0, dialog INTEGER NOT NULL DEFAULT 0)"
+    };
+
     private Connection connection;
     private Statement database;
 
@@ -58,6 +65,59 @@ public class MusicJournalTest {
         }
         // the numbers of the records go on
         assertEquals(10, play(1, MusicJournal.END_FINISHED, false, 100_000, 0));
+    }
+
+    @Test
+    public void upgradeOfVersion2KeepsRecords() throws SQLException {
+        database.execute(VERSION_1);
+        for (String statement : VERSION_2) {
+            database.execute(statement);
+        }
+        play(1, MusicJournal.END_FINISHED, false, 100_000, 0);
+        play(2, MusicJournal.END_SKIPPED, true, 5_000, null);
+        database.execute("INSERT INTO marks(kind, created, artist, title) VALUES(1, 5, 'Artist', 'Song')");
+        final String plays = "SELECT " + COLUMNS_1 + ", expected, wave_mode, formula FROM plays ORDER BY id";
+        final List<List<Object>> before = rows(plays), marks = rows(MusicJournalTable.SELECT_MARKS);
+        upgrade(2);
+        assertEquals(2, before.size());
+        assertEquals(before, rows(plays));
+        assertEquals(1, marks.size());
+        assertEquals(marks, rows(MusicJournalTable.SELECT_MARKS));
+        assertEquals(0, number("SELECT COUNT(liked) FROM plays"));
+    }
+
+    @Test
+    public void waveReadsOnFromTheLastPlay() throws SQLException {
+        upgrade(0);
+        play(1, MusicJournal.END_SKIPPED, false, 5_000, null);
+        final long second = play(2, MusicJournal.END_FINISHED, true, 100_000, 0);
+        final long third = play(3, MusicJournal.END_DISLIKED, false, 7_000, 2);
+        assertEquals(3, rows(MusicJournalTable.selectWave(0)).size());
+        assertEquals(MusicJournal.END_LEFT, rows(MusicJournalTable.selectWave(0)).get(0).get(4)); // an old one before a chosen one
+        final List<List<Object>> rest = rows(MusicJournalTable.selectWave(second));
+        assertEquals(1, rest.size());
+        assertEquals(third, ((Number) rest.get(0).get(0)).longValue());
+        assertEquals(MusicJournal.END_DISLIKED, rest.get(0).get(4));
+        assertEquals(2, rest.get(0).get(6));
+    }
+
+    @Test
+    public void metricsOfWaveAndMix() throws SQLException {
+        upgrade(0);
+        play(1, MusicJournal.END_FINISHED, false, 100_000, 1);
+        database.execute("UPDATE plays SET liked = 1");
+        play(2, MusicJournal.END_SKIPPED, false, 5_000, 1);
+        play(3, MusicJournal.END_SKIPPED, false, 25_000, 1);  // neither listened to nor skipped at once
+        play(4, MusicJournal.END_DISLIKED, false, 60_000, 1); // however long it played
+        play(5, MusicJournal.END_LEFT, false, 5_000, 1);      // says nothing
+        play(6, MusicJournal.END_FINISHED, true, 100_000, 1); // chosen by hand
+        play(7, MusicJournal.END_FINISHED, false, 100_000, 0); // of a channel
+        play(8, MusicJournal.END_FINISHED, false, 100_000, 0);
+        database.execute("UPDATE plays SET place = 'mix', place_id = " + MusicController.FILTER_ALL + " WHERE document = 8");
+        final List<List<Object>> metrics = rows(MusicJournalTable.selectMetrics(new WaveWeights()) + " ORDER BY mode");
+        assertEquals(Arrays.asList(Arrays.asList((Object) 0, 1, 1, 0, 0), Arrays.asList((Object) 1, 4, 1, 2, 1)), metrics);
+        assertEquals(1, number(MusicJournalTable.selectWaveDays(0)));
+        assertEquals(0, number(MusicJournalTable.selectWaveDays(2)));
     }
 
     @Test

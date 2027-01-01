@@ -37,6 +37,8 @@ public final class MusicJournal {
     public static final int END_STOPPED = 3;
     /** Another track took its place: the previous one, a chosen one, or the file did not play. Says nothing about the song. */
     public static final int END_LEFT = 4;
+    /** The user asked never to play it in the wave again. */
+    public static final int END_DISLIKED = 5;
 
     /** As long as this may be lost when the system closes the app, milliseconds. */
     private static final int SAVE_EVERY = 20_000;
@@ -75,11 +77,97 @@ public final class MusicJournal {
         public long listened;
     }
 
+    /** What is kept out of the wave: a song, an artist or a channel. */
+    public static class Mark {
+        /** Known once it is written, on the queue. */
+        volatile long id;
+        final int kind;
+        final long created;
+        public final String artist, title;
+        final long duration, documentId;
+        public final long dialogId;
+
+        Mark(int kind, long created, String artist, String title, long duration, long documentId, long dialogId) {
+            this.kind = kind;
+            this.created = created;
+            this.artist = artist;
+            this.title = title;
+            this.duration = duration;
+            this.documentId = documentId;
+            this.dialogId = dialogId;
+        }
+
+        static Mark ofSong(MessageObject track) {
+            final TLRPC.Document document = track.getDocument();
+            return new Mark(MusicJournalTable.MARK_SONG, System.currentTimeMillis(), track.getMusicAuthor(false), track.getMusicTitle(), (long) (track.getDuration() * 1000),
+                document == null || document.access_hash == 0 ? 0 : document.id, track.getDialogId());
+        }
+
+        static Mark ofArtist(String name) {
+            return new Mark(MusicJournalTable.MARK_ARTIST, System.currentTimeMillis(), name, null, 0, 0, 0);
+        }
+
+        static Mark ofPlace(long dialogId) {
+            return new Mark(MusicJournalTable.MARK_CHANNEL, System.currentTimeMillis(), null, null, 0, 0, dialogId);
+        }
+
+        public boolean isSong() {
+            return kind == MusicJournalTable.MARK_SONG;
+        }
+
+        public boolean isArtist() {
+            return kind == MusicJournalTable.MARK_ARTIST;
+        }
+
+        public boolean isPlace() {
+            return kind == MusicJournalTable.MARK_CHANNEL;
+        }
+
+        private MusicSong song;
+
+        /** Of a song only. */
+        MusicSong song() {
+            if (song == null) {
+                song = new MusicSong(artist, title, duration / 1000., documentId);
+            }
+            return song;
+        }
+
+        /** The song as a record of the diary. */
+        public Entry entry() {
+            final Entry entry = new Entry();
+            entry.id = id;
+            entry.artist = artist;
+            entry.title = title;
+            entry.duration = duration;
+            entry.documentId = documentId;
+            entry.dialogId = dialogId;
+            return entry;
+        }
+    }
+
+    /** A play as the wave reads it. */
+    static class WavePlay {
+        long id, time, listened, duration, place;
+        int post, end, mode;
+        boolean byHand;
+        MusicSong song;
+    }
+
+    /** How the tracks went that came up by themselves: by mode of the wave, the first are those of the mix of everything. */
+    public static class Metrics {
+        public final int[] all = new int[MusicWave.UNKNOWN + 1], heard = new int[all.length], early = new int[all.length], liked = new int[all.length];
+        /** Of the last seven, those with the wave. */
+        public int days;
+    }
+
     /* writing: on the main thread, called by the player */
 
     private static class Play extends MusicPlay {
         final MessageObject track;
         final long userId;
+        /** Of the wave that has chosen it, 0 when it was not the wave. */
+        int waveMode;
         final long started = System.currentTimeMillis();
         long savedAt = SystemClock.elapsedRealtime();
         /** Known once the first record is made, on the queue. */
@@ -96,6 +184,9 @@ public final class MusicJournal {
     static boolean byHand;
     /** The track that plays is being left with "next", from any place: the player, a swipe, the notification, a headset. */
     static boolean skipping;
+    /** The track that plays is being left because the user does not want it in the wave any more. */
+    static boolean disliking;
+    private static Play disliked;
 
     static void onStarted(MessageObject track) {
         final long userId = UserConfig.getInstance(track.currentAccount).getClientUserId();
@@ -109,7 +200,13 @@ public final class MusicJournal {
         values.put("started", play.started);
         values.put("duration", play.duration);
         values.put("by_hand", byHand);
-        values.put("wave_mode", MusicJournalTable.WAVE_NONE);
+        final MusicWave.Pick pick = MusicWave.pickOf(track);
+        play.waveMode = pick == null ? MusicJournalTable.WAVE_NONE : pick.mode;
+        values.put("wave_mode", play.waveMode);
+        if (pick != null) {
+            values.put("expected", pick.expected);
+            values.put("formula", WaveWeights.CURRENT.version);
+        }
         values.put("artist", track.getMusicAuthor(false));
         values.put("title", track.getMusicTitle());
         // files of the phone have made up numbers that may go to another file later
@@ -129,6 +226,7 @@ public final class MusicJournal {
         play.progress(position, duration, now);
         if (now - play.savedAt >= SAVE_EVERY) {
             save(play, END_NONE);
+            MusicWave.onHeard(track);
         }
     }
 
@@ -164,8 +262,72 @@ public final class MusicJournal {
         final Play play = current;
         current = null;
         if (play != null) {
-            save(play, end);
+            disliked = disliking ? play : null;
+            save(play, disliking ? END_DISLIKED : end);
         }
+    }
+
+    /** The dislike was taken back at once: the play says nothing about the song. */
+    static void onDislikeUndone(MessageObject track) {
+        if (disliked != null && disliked.track == track) {
+            save(disliked, END_LEFT);
+            disliked = null;
+        }
+    }
+
+    /** The heart was tapped, or the track was put to a playlist, or that was taken back. */
+    static void onLiked(MessageObject track, boolean liked) {
+        final Play play = current;
+        if (play == null || play.waveMode == MusicJournalTable.WAVE_NONE || !MusicSong.isSame(play.track, track)) {
+            return;
+        }
+        final ContentValues values = new ContentValues();
+        values.put("liked", liked);
+        run(play.userId, database -> database.update("plays", values, "id = " + play.id, null));
+    }
+
+    /* what is kept out of the wave: it stays when the diary is cleared */
+
+    static void addMark(int account, Mark mark) {
+        final ContentValues values = new ContentValues();
+        values.put("kind", mark.kind);
+        values.put("created", mark.created);
+        values.put("artist", mark.artist);
+        values.put("title", mark.title);
+        values.put("duration", mark.duration);
+        values.put("document", mark.documentId);
+        values.put("dialog", mark.dialogId);
+        run(UserConfig.getInstance(account).getClientUserId(), database -> mark.id = database.insert("marks", null, values));
+    }
+
+    static void removeMark(int account, Mark mark) {
+        run(UserConfig.getInstance(account).getClientUserId(), database -> database.delete("marks", "id = " + mark.id, null));
+    }
+
+    static void loadMarks(int account, Utilities.Callback<ArrayList<Mark>> callback) {
+        final long userId = UserConfig.getInstance(account).getClientUserId();
+        queue.postRunnable(() -> {
+            ArrayList<Mark> marks = new ArrayList<>();
+            try {
+                marks = readMarks(open(userId));
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+            final ArrayList<Mark> result = marks;
+            AndroidUtilities.runOnUIThread(() -> callback.run(result));
+        });
+    }
+
+    private static ArrayList<Mark> readMarks(SQLiteDatabase database) {
+        final ArrayList<Mark> result = new ArrayList<>();
+        try (Cursor cursor = database.rawQuery(MusicJournalTable.SELECT_MARKS, null)) {
+            while (cursor.moveToNext()) {
+                final Mark mark = new Mark(cursor.getInt(1), cursor.getLong(2), cursor.getString(3), cursor.getString(4), cursor.getLong(5), cursor.getLong(6), cursor.getLong(7));
+                mark.id = cursor.getLong(0);
+                result.add(mark);
+            }
+        }
+        return result;
     }
 
     private static void save(Play play, int end) {
@@ -255,9 +417,68 @@ public final class MusicJournal {
         });
     }
 
+    /**
+     * Plays after {@code afterId} from the first one, for the wave.
+     *
+     * @param callback on the queue of the journal, gets null when the file can not be read
+     */
+    static void loadWave(int account, long afterId, Utilities.Callback<ArrayList<WavePlay>> callback) {
+        final long userId = UserConfig.getInstance(account).getClientUserId();
+        queue.postRunnable(() -> {
+            ArrayList<WavePlay> plays = new ArrayList<>();
+            try (Cursor cursor = open(userId).rawQuery(MusicJournalTable.selectWave(afterId), null)) {
+                while (cursor.moveToNext()) {
+                    final WavePlay play = new WavePlay();
+                    play.id = cursor.getLong(0);
+                    play.time = cursor.getLong(1);
+                    play.listened = cursor.getLong(2);
+                    play.duration = cursor.getLong(3);
+                    play.end = cursor.getInt(4);
+                    play.byHand = cursor.getInt(5) != 0;
+                    play.mode = cursor.getInt(6);
+                    play.song = new MusicSong(cursor.getString(7), cursor.getString(8), play.duration / 1000., cursor.getLong(9));
+                    play.place = cursor.getLong(10);
+                    play.post = cursor.getInt(11);
+                    plays.add(play);
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+                plays = null;
+            }
+            callback.run(plays);
+        });
+    }
+
+    public static void loadMetrics(int account, Utilities.Callback<Metrics> callback) {
+        final long weekAgo = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L;
+        read(account, callback, database -> {
+            final Metrics result = new Metrics();
+            try (Cursor cursor = database.rawQuery(MusicJournalTable.selectMetrics(WaveWeights.CURRENT), null)) {
+                while (cursor.moveToNext()) {
+                    final int mode = cursor.getInt(0);
+                    if (mode < result.all.length) {
+                        result.all[mode] = cursor.getInt(1);
+                        result.heard[mode] = cursor.getInt(2);
+                        result.early[mode] = cursor.getInt(3);
+                        result.liked[mode] = cursor.getInt(4);
+                    }
+                }
+            }
+            try (Cursor cursor = database.rawQuery(MusicJournalTable.selectWaveDays(weekAgo), null)) {
+                if (cursor.moveToNext()) {
+                    result.days = cursor.getInt(0);
+                }
+            }
+            return result;
+        });
+    }
+
     /** Forgets everything the user played. */
     public static void clear(int account, Runnable done) {
-        read(account, ignored -> done.run(), database -> database.delete("plays", null, null));
+        read(account, ignored -> {
+            MusicWave.getInstance(account).forgetPlays();
+            done.run();
+        }, database -> database.delete("plays", null, null));
     }
 
     /* the file */

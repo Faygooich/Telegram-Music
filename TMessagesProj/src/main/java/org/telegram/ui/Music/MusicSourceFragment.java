@@ -8,7 +8,6 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.content.Context;
 import android.os.Build;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -18,7 +17,6 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MusicController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
@@ -205,17 +203,10 @@ public class MusicSourceFragment extends MusicFragment {
         bar.addView(menuButton, LayoutHelper.createLinear(48, 48));
         header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 60));
 
-        final LinearLayout buttons = new LinearLayout(context);
-        buttons.setPadding(dp(12), dp(4), dp(12), dp(12));
         listenButton = MusicUi.pill(context, R.drawable.musigram_play, getString(R.string.MusigramListen), true, () -> playAll(false));
         shuffleButton = MusicUi.pill(context, R.drawable.musigram_shuffle, getString(R.string.MusigramShuffle), false, () -> playAll(true));
-        buttons.addView(listenButton, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 0, 0, 4, 0));
-        buttons.addView(shuffleButton, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 4, 0, 0, 0));
-        if (!local) {
-            downloadButton = new DownloadButton(this, dialogId, PlaylistDownload.WHOLE);
-            buttons.addView(downloadButton, LayoutHelper.createLinear(50, LayoutHelper.MATCH_PARENT, 0f, 8, 0, 0, 0));
-        }
-        header.addView(buttons, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 62));
+        downloadButton = local ? null : new DownloadButton(this, dialogId, PlaylistDownload.WHOLE);
+        addHeaderButtons(context, listenButton, shuffleButton, downloadButton);
 
         if (isLiked()) {
             listView.setReorder(new LikedReorder());
@@ -236,8 +227,8 @@ public class MusicSourceFragment extends MusicFragment {
         MusicUi.tint(backButton, MusicUi.text());
         MusicUi.tint(searchButton, MusicUi.text());
         MusicUi.tint(menuButton, MusicUi.text());
-        MusicUi.stylePill(listenButton, true);
-        MusicUi.stylePill(shuffleButton, false);
+        MusicUi.styleGlassButton(listenButton);
+        MusicUi.styleGlassButton(shuffleButton);
         if (downloadButton != null) {
             downloadButton.updateColors();
         }

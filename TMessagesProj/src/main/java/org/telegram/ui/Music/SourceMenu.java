@@ -11,6 +11,7 @@ import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -51,10 +52,12 @@ final class SourceMenu {
         final MusicController music = MusicController.getInstance(fragment.getCurrentAccount());
         final boolean archived = music.isArchived(source.dialogId);
         final boolean pinned = music.isPinned(source.dialogId);
+        final boolean excluded = MusicWave.getInstance(fragment.getCurrentAccount()).isExcluded(source.dialogId);
         final boolean own = music.canEdit(source), covered = music.hasCover(source.dialogId);
         return PlaylistDownload.addTo(ItemOptions.makeOptions(fragment, anchor).setDrawScrim(false), fragment, source.dialogId, PlaylistDownload.WHOLE)
             .addIf(!archived, pinned ? R.drawable.msg_unpin : R.drawable.msg_pin, getString(pinned ? R.string.MusigramSourceUnpin : R.string.MusigramSourcePin), () -> pin(fragment, source, !pinned))
             .add(archived ? R.drawable.msg_unarchive : R.drawable.msg_archive, getString(archived ? R.string.MusigramFromArchive : R.string.MusigramToArchive), () -> archive(fragment, source, !archived))
+            .addIf(!archived && source.dialogId != MusicController.LOCAL_ID && source.dialogId != 0, excluded ? R.drawable.musigram_wave : R.drawable.musigram_dislike, getString(excluded ? R.string.MusigramWaveOn : R.string.MusigramWaveOff), () -> exclude(fragment, source, !excluded))
             .addIf(own, R.drawable.msg_edit, getString(R.string.MusigramRename), () -> rename(fragment, source))
             .addIf(own, R.drawable.filled_premium_camera, getString(covered ? R.string.MusigramChangeCover : R.string.MusigramAddCover), () -> pickCover(fragment, source))
             .addIf(own && covered, R.drawable.msg_clear, getString(R.string.MusigramRemoveCover), () -> removeCover(fragment, source))
@@ -63,6 +66,15 @@ final class SourceMenu {
 
     private static boolean isArtist(MusicController.Source source) {
         return source.type == MusicController.TYPE_ARTIST;
+    }
+
+    /** The songs that are in no other place do not play in the wave, the place itself stays as it is. */
+    private static void exclude(BaseFragment fragment, MusicController.Source source, boolean exclude) {
+        final MusicWave wave = MusicWave.getInstance(fragment.getCurrentAccount());
+        wave.setExcluded(source.dialogId, exclude);
+        if (fragment.getContext() != null) {
+            BulletinFactory.of(fragment).createUndoBulletin(getString(exclude ? R.string.MusigramWaveDisliked : R.string.MusigramWaveReturned), () -> wave.setExcluded(source.dialogId, !exclude), () -> {}).show();
+        }
     }
 
     private static void rename(BaseFragment fragment, MusicController.Source source) {

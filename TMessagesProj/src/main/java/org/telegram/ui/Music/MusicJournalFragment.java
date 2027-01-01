@@ -27,8 +27,10 @@ import java.util.Date;
 public class MusicJournalFragment extends MusicFragment {
 
     private static final int PAGE = 100, TOP = 5;
+    /** Tracks of the wave and of the mix to compare them. */
+    private static final int ENOUGH = 200;
 
-    private ImageView backButton, clearButton;
+    private ImageView backButton, metricsButton, clearButton;
     private TextView title;
     private final ArrayList<MusicJournal.Entry> entries = new ArrayList<>();
     private final ArrayList<MusicJournal.Stats> top = new ArrayList<>();
@@ -45,6 +47,8 @@ public class MusicJournalFragment extends MusicFragment {
         title.setText(getString(R.string.MusigramJournal));
         bar.addView(title, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 8, 0, 0, 0));
         clearButton = MusicUi.button(context, R.drawable.msg_delete, R.string.MusigramJournalClear, this::askClear);
+        metricsButton = MusicUi.button(context, R.drawable.msg_stats, R.string.MusigramWaveMetrics, () -> MusicJournal.loadMetrics(currentAccount, this::showMetrics));
+        bar.addView(metricsButton, LayoutHelper.createLinear(48, 48));
         clearButton.setVisibility(View.GONE);
         bar.addView(clearButton, LayoutHelper.createLinear(48, 48));
         header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56));
@@ -99,6 +103,7 @@ public class MusicJournalFragment extends MusicFragment {
         super.updateColors();
         title.setTextColor(MusicUi.text());
         MusicUi.tint(backButton, MusicUi.text());
+        MusicUi.tint(metricsButton, MusicUi.text());
         MusicUi.tint(clearButton, MusicUi.text());
     }
 
@@ -159,6 +164,38 @@ public class MusicJournalFragment extends MusicFragment {
             result = formatString(R.string.MusigramJournalPlayed, time, MusicUi.time(entry.listened / 1000.), MusicUi.time(entry.duration / 1000.));
         }
         return entry.place == null ? result : formatString(R.string.MusigramJournalFrom, result, entry.place);
+    }
+
+    /** Whether the wave is better than the mix, counted on this phone. */
+    private void showMetrics(MusicJournal.Metrics metrics) {
+        final Context context = getContext();
+        if (context == null) {
+            return;
+        }
+        final StringBuilder text = new StringBuilder();
+        int wave = 0;
+        for (int mode = 0; mode < metrics.all.length; mode++) {
+            final int all = metrics.all[mode];
+            if (all == 0) {
+                continue;
+            }
+            final String name = mode == 0 ? getString(R.string.MusigramWaveMetricsMix) : MusicWaveFragment.nameOf(mode);
+            text.append(formatString(R.string.MusigramWaveMetricsLine, name, formatPluralString("MusigramTracks", all), Math.round(metrics.heard[mode] * 100f / all), Math.round(metrics.early[mode] * 100f / all)));
+            if (mode != 0) {
+                wave += all;
+                text.append(", ").append(formatString(R.string.MusigramWaveMetricsLikes, Math.round(metrics.liked[mode] * 100f / all)));
+            }
+            text.append("\n\n");
+        }
+        text.append(formatString(R.string.MusigramWaveMetricsDays, metrics.days));
+        if (wave < ENOUGH || metrics.all[0] < ENOUGH) {
+            text.append("\n\n").append(getString(R.string.MusigramWaveMetricsFew));
+        }
+        new AlertDialog.Builder(context)
+            .setTitle(getString(R.string.MusigramWaveMetrics))
+            .setMessage(text)
+            .setPositiveButton(getString(R.string.OK), null)
+            .create().show();
     }
 
     private void askClear() {

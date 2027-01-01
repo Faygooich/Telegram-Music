@@ -4,12 +4,16 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.RecyclerView;
@@ -23,6 +27,8 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.MainTabsActivity;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 
@@ -48,6 +54,14 @@ public abstract class MusicFragment extends BaseFragment implements Notification
     /** Only on the screens that are not under the panel of the main screen. */
     private MusicDock dock;
     protected int insetTop, insetBottom, keyboard;
+
+    /** Height of a strip of glass in the header with the space around it. */
+    protected static final int STRIP = GlassTabs.HEIGHT + 10;
+
+    private final MusicDock.Colors colors = new MusicDock.Colors();
+    private final ArrayList<BlurredBackgroundDrawable> glasses = new ArrayList<>();
+    /** The header has glass in it: the list goes on under it and fades out. */
+    private boolean glassHeader;
 
     public void setHost(MainTabsActivity host) {
         this.host = host;
@@ -148,10 +162,9 @@ public abstract class MusicFragment extends BaseFragment implements Notification
         root.addView(header, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
         createContent(context);
 
-        // the list is what is seen through the glass of the panel, here or on the main screen
-        getBaseSimpleGlass().setViews(root, listView, null, getResourceProvider());
+        setupGlass();
         if (host == null) {
-            dock = new MusicDock(context, this, () -> new MusicPlayerSheet(this).show(), null);
+            dock = new MusicDock(context, this, () -> new MusicPlayerSheet(this).show(), new MusicDock.Colors(), null);
             dock.setGlass(getBaseSimpleGlass().factory);
             root.addView(dock, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
             Bulletin.addDelegate(this, new Bulletin.Delegate() {
@@ -178,6 +191,52 @@ public abstract class MusicFragment extends BaseFragment implements Notification
         keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
         updateInsets();
         return result;
+    }
+
+    protected MusicDock.Colors glassColors() {
+        return colors;
+    }
+
+    /** Puts a view of this screen on the same glass as the bar with the tabs. */
+    protected final BlurredBackgroundDrawable glass(View view, float radius) {
+        final BlurredBackgroundDrawable drawable = getBaseSimpleGlass().factory.create(view, BlurredBackgroundProviderImpl.mainTabs(glassColors()));
+        drawable.setHasPadding(false);
+        drawable.setRadius(dp(radius));
+        view.setBackground(drawable);
+        glasses.add(drawable);
+        return drawable;
+    }
+
+    /** The folders or scopes over the list, the last row of the header. */
+    protected final GlassTabs addHeaderTabs(Context context) {
+        final GlassTabs tabs = new GlassTabs(context);
+        glass(tabs, GlassTabs.HEIGHT / 2f);
+        header.addView(tabs, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, GlassTabs.HEIGHT, 12, 2, 12, 8));
+        glassHeader = true;
+        return tabs;
+    }
+
+    /** "Listen", "Shuffle" and the download on one glass under the title, 62 high. */
+    protected final void addHeaderButtons(Context context, TextView listen, TextView shuffle, @Nullable View download) {
+        final LinearLayout buttons = glassButtons(context, listen, shuffle, download);
+        glass(buttons, 23);
+        header.addView(buttons, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 12, 4, 12, 12));
+        glassHeader = true;
+    }
+
+    protected static LinearLayout glassButtons(Context context, TextView listen, TextView shuffle, @Nullable View download) {
+        final LinearLayout buttons = new LinearLayout(context);
+        buttons.addView(listen, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f));
+        buttons.addView(shuffle, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f));
+        if (download != null) {
+            buttons.addView(download, LayoutHelper.createLinear(54, LayoutHelper.MATCH_PARENT));
+        }
+        return buttons;
+    }
+
+    /** The list is what is seen through the glass of the panel, here or on the main screen. */
+    protected void setupGlass() {
+        getBaseSimpleGlass().setViews(root, listView, null, getResourceProvider());
     }
 
     protected void updateInsets() {
@@ -207,7 +266,16 @@ public abstract class MusicFragment extends BaseFragment implements Notification
 
     protected void updateColors() {
         root.setBackgroundColor(MusicUi.background());
-        header.setBackgroundColor(MusicUi.background());
+        if (glassHeader) {
+            final int color = MusicUi.background();
+            header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{color, color, ColorUtils.setAlphaComponent(color, 0)}));
+        } else {
+            header.setBackgroundColor(MusicUi.background());
+        }
+        for (BlurredBackgroundDrawable glass : glasses) {
+            glass.updateColors();
+            glass.invalidateSelf();
+        }
         if (dock != null) {
             dock.updateColors();
         }
@@ -285,6 +353,11 @@ public abstract class MusicFragment extends BaseFragment implements Notification
     @Override
     public void clearViews() {
         super.clearViews();
+        for (BlurredBackgroundDrawable glass : glasses) {
+            glassEngine.unregisterDrawable(glass);
+        }
+        glasses.clear();
+        glassHeader = false;
         root = null;
         header = null;
         listView = null;

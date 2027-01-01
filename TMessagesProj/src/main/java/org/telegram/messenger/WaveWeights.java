@@ -1,0 +1,87 @@
+package org.telegram.messenger;
+
+/**
+ * Musigram: every number of the wave. They are set by hand and never by the app itself. A change of any of them is a new
+ * {@link #version}: it is written with every play, and plays of different formulas can be told apart later.
+ */
+final class WaveWeights {
+
+    static final WaveWeights CURRENT = new WaveWeights();
+
+    int version = 1;
+
+    /* a play: what share of the track was heard, and what it says about the song */
+
+    /** A skip before this share or this time of the track, whichever comes first, is an early one. */
+    double earlyShare = 0.2;
+    long earlyTime = 30_000;
+    double earlyRating = -1, earlyRatingUnknown = -0.5;
+    /** The rating goes evenly from the first to the second up to a half, and on to 1 up to the whole. */
+    double leftRating = -0.3, halfRating = 0.5;
+    double half = 0.5, whole = 0.9;
+    /** Listening this long is always the whole. */
+    long wholeTime = 240_000;
+    /** A track without a length: less than this says it was not listened to. */
+    long unknownLengthTime = 30_000;
+
+    /* weights of what happened */
+
+    double play = 1, playByHand = 1.5, replay = 1;
+    /** More than this share of the length heard in one play: it was taken back to the start. */
+    double replayShare = 1.3;
+    double likeSong = 3, likeArtist = 1, likePlace = 1;
+    double playlistSong = 4, playlistArtist = 1.5;
+    double dislikeArtist = 3, dislikePlace = 1;
+
+    /** Half-lives, days. */
+    double songHalfLife = 60, placeHalfLife = 60, artistHalfLife = 90;
+    /** All plays of an artist in a day weigh no more than this for the artist and the channels. */
+    double artistDayLimit = 3;
+
+    /* likeness of artists */
+
+    double ownPlaylist = 3;
+    double minLikeness = 0.15;
+
+    /* taste */
+
+    double placePriorSum = 0.8, placePrior = 8;
+    double artistPrior = 4, songPrior = 2;
+
+    /* session */
+
+    /** Silence that ends a session, milliseconds. */
+    long sessionGap = 60 * 60 * 1000L;
+    int sessionSize = 16;
+    double sessionFade = 0.93, sessionPrior = 0.5;
+    double sameArtist = 0.6, samePlace = 0.7, placeSpread = 5, likeArtists = 0.6;
+
+    /* time of the day */
+
+    int dayFrom = 5, dayTo = 17;
+    double hoursHalfLife = 45, hoursPrior = 5;
+    /** As {@link #artistDayLimit}, for the time of the day. */
+    double hoursDayLimit = 3;
+
+    /* score */
+
+    double session = 0.8, hours = 0.8, fatigue = 0.6, forgotten = 0.3, novelty = 0.3, caution = 0.4;
+    double fatigueHalfLife = 3, fatigueScale = 1.5;
+    /** Days without a song that make it forgotten, and how many more give the full bonus. */
+    double forgottenAfter = 21, forgottenFull = 60;
+    double cautionArtist = 0.5;
+
+    /* choice */
+
+    /** Tracks the shares of the groups are kept over. */
+    int window = 20;
+    double forgottenShare = 0.25;
+    double newShare = 0.3, newHeardPrior = 2, newPrior = 4, newFade = 0.97, newMin = 0.08, newMax = 0.35;
+    double favoriteForgottenShare = 0.2, forgottenForgottenShare = 0.9;
+    /** A song does not come back sooner, milliseconds. */
+    long songGap = 12 * 60 * 60 * 1000L, earlySkipGap = 7 * 24 * 60 * 60 * 1000L;
+    /** Tracks before the same artist, less when there is nothing to play. The last one is for a library of one artist. */
+    int[] artistGaps = {5, 3, 1, 0};
+    int best = 10;
+    double randomness = 0.15;
+}

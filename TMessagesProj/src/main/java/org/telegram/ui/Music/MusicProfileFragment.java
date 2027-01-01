@@ -192,6 +192,7 @@ public class MusicProfileFragment extends MusicFragment {
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_add, getString(R.string.MusigramLikeTarget), MusicUi.peerName(currentAccount, music().getLikeTarget()), this::showLikeTarget));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_phone, getString(R.string.MusigramLocal), "", () -> navigation().presentFragment(MusicSourceFragment.ofLocal())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_journal, getString(R.string.MusigramJournal), "", () -> navigation().presentFragment(new MusicJournalFragment())));
+        items.add(MusicListView.Item.setting(1, R.drawable.musigram_dislike, getString(R.string.MusigramWaveHidden), "", () -> navigation().presentFragment(new MusicWaveHiddenFragment())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_download, getString(R.string.MusigramDownloads), "", () -> navigation().presentFragment(new MusicStorageFragment())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_equalizer, getString(R.string.MusigramSound), "", () -> navigation().presentFragment(new MusicSoundFragment())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_timer, getString(R.string.MusigramSleep), sleep == 0 ? getString(R.string.MusigramOff) : formatString(R.string.MusigramMinutes, sleep), () -> showSleepTimer(getContext())));

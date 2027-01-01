@@ -5,7 +5,7 @@ import java.util.ArrayList;
 /** Musigram: the file of {@link MusicJournal} as SQL, apart from Android for the tests to run it. */
 final class MusicJournalTable {
 
-    static final int VERSION = 2;
+    static final int VERSION = 3;
 
     /** {@code wave_mode} of a play outside the wave; null in the records made before version 2. */
     static final int WAVE_NONE = 0;
@@ -29,6 +29,32 @@ final class MusicJournalTable {
         + " SUM(" + HEARD + "), SUM(finish = " + MusicJournal.END_SKIPPED + " AND NOT " + HEARD + ")"
         + " FROM (SELECT id, started, listened, position, duration, " + FINISH + " AS finish, artist, title, document, dialog, message, place_title FROM plays)"
         + " GROUP BY document, artist, title, document = 0, duration / 1000 * (document = 0)";
+
+    /** Plays after {@code afterId} from the first one, with what the wave has to know. */
+    static String selectWave(long afterId) {
+        return "SELECT id, started, listened, duration, " + FINISH + ", by_hand, wave_mode, artist, title, document, dialog, message FROM plays WHERE id > " + afterId + " ORDER BY id";
+    }
+
+    static final String SELECT_MARKS = "SELECT id, kind, created, artist, title, duration, document, dialog FROM marks ORDER BY id";
+
+    /**
+     * How the tracks went that came up by themselves, in the wave by its mode and, as 0, in the mix of everything:
+     * mode, all, listened to, skipped at once, liked. Those that say nothing are left out.
+     */
+    static String selectMetrics(WaveWeights weights) {
+        final String heard = "(" + HEARD + " AND finish != " + MusicJournal.END_DISLIKED + ")";
+        final String early = "(finish = " + MusicJournal.END_DISLIKED + " OR finish = " + MusicJournal.END_SKIPPED
+            + " AND listened < CASE WHEN duration > 0 THEN MIN(duration * " + weights.earlyShare + ", " + weights.earlyTime + ") ELSE " + weights.unknownLengthTime + " END)";
+        return "SELECT mode, COUNT(*), SUM(" + heard + "), SUM(" + early + "), SUM(liked)"
+            + " FROM (SELECT IFNULL(wave_mode, 0) AS mode, listened, duration, " + FINISH + " AS finish, IFNULL(liked, 0) AS liked FROM plays"
+            + " WHERE by_hand = 0 AND (wave_mode > 0 OR place = 'mix' AND place_id = " + MusicController.FILTER_ALL + "))"
+            + " WHERE " + heard + " OR finish IN (" + MusicJournal.END_SKIPPED + ", " + MusicJournal.END_DISLIKED + ") GROUP BY mode";
+    }
+
+    /** Days with the wave since the time. */
+    static String selectWaveDays(long since) {
+        return "SELECT COUNT(DISTINCT date(started / 1000, 'unixepoch', 'localtime')) FROM plays WHERE wave_mode > 0 AND started >= " + since;
+    }
 
     /** The latest plays, those before {@code beforeId} when it is not 0. */
     static String selectPlays(long beforeId, int limit) {
@@ -56,6 +82,10 @@ final class MusicJournalTable {
             result.add("CREATE TABLE marks("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT, kind INTEGER NOT NULL, created INTEGER NOT NULL, "
                 + "artist TEXT, title TEXT, duration INTEGER NOT NULL DEFAULT 0, document INTEGER NOT NULL DEFAULT 0, dialog INTEGER NOT NULL DEFAULT 0)");
+        }
+        if (from < 3) {
+            // liked while it played, for the likes of the wave to be counted
+            result.add("ALTER TABLE plays ADD COLUMN liked INTEGER");
         }
         return result;
     }

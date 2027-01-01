@@ -25,12 +25,14 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MusicAlbums;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
 
 import java.io.File;
@@ -41,9 +43,16 @@ final class TrackActions {
     private final BaseFragment fragment;
     private final int account;
     private final BulletinFactory bulletins;
+    private final boolean onTop;
 
     /** @param bulletins where the short answers are shown */
     TrackActions(BaseFragment fragment, BulletinFactory bulletins) {
+        this(fragment, bulletins, false);
+    }
+
+    /** @param onTop the answers come from above, when the bottom of the screen has buttons */
+    TrackActions(BaseFragment fragment, BulletinFactory bulletins, boolean onTop) {
+        this.onTop = onTop;
         this.fragment = fragment;
         this.account = fragment.getCurrentAccount();
         this.bulletins = bulletins;
@@ -53,8 +62,8 @@ final class TrackActions {
         return MusicController.getInstance(account);
     }
 
-    private void say(int icon, CharSequence text) {
-        bulletins.createSimpleBulletin(icon, text).show();
+    void say(int icon, CharSequence text) {
+        bulletins.createSimpleBulletin(icon, text).show(onTop);
     }
 
     /** A track that lives on Telegram and not only on this phone. */
@@ -120,6 +129,36 @@ final class TrackActions {
         if (button instanceof TextView) {
             ((TextView) button).setTextColor(MusicUi.danger());
         }
+    }
+
+    /** The song never plays in the wave again. After the third one of an artist asks about the artist. */
+    void dislike(MessageObject track) {
+        final MusicWave wave = MusicWave.getInstance(account);
+        final Runnable undo = wave.dislike(track);
+        bulletins.createUndoBulletin(getString(R.string.MusigramWaveDisliked), undo, () -> askArtist(track)).show(onTop);
+    }
+
+    private void askArtist(MessageObject track) {
+        final MusicWave wave = MusicWave.getInstance(account);
+        final String artist = wave.getUnwantedArtist(track);
+        if (artist == null || fragment.getContext() == null) {
+            return;
+        }
+        if (Bulletin.getVisibleBulletin() != null) {
+            // the next dislike can still be undone there
+            AndroidUtilities.runOnUIThread(() -> askArtist(track), 1000);
+            return;
+        }
+        final boolean again = wave.countDisliked(track) > MusicWave.DISLIKES;
+        bulletins.createSimpleBulletin(R.raw.ic_ban, formatString(again ? R.string.MusigramWaveAskArtistAgain : R.string.MusigramWaveAskArtist, artist), getString(R.string.MusigramWaveArtistButton), () -> {
+            final Runnable undo = wave.excludeArtist(artist);
+            bulletins.createUndoBulletin(formatString(R.string.MusigramWaveArtistOff, artist), undo, () -> {}).show(onTop);
+        }).show(onTop);
+    }
+
+    void allowInWave(MessageObject track) {
+        MusicWave.getInstance(account).allow(track);
+        say(R.raw.contact_check, getString(R.string.MusigramWaveReturned));
     }
 
     void pin(MessageObject track) {

@@ -50,6 +50,10 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
+import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
+import org.telegram.utils.glass.source.GlassSourceColor;
 
 import java.io.File;
 
@@ -373,6 +377,11 @@ public final class MusicUi {
         return setCover(view, track, large, (int) coverRadius(size));
     }
 
+    /** A large cover with corners of its own, the same in every look. */
+    static void setRoundCover(BackupImageView view, MessageObject track, int radius) {
+        setCover(view, track, true, radius);
+    }
+
     /** A small cover in a pill is a circle in every look: the corners of a square would stick out of its round end. */
     static void setPillCover(BackupImageView view, MessageObject track, float size) {
         setCover(view, track, false, dp(size) / 2);
@@ -554,20 +563,23 @@ public final class MusicUi {
         view.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
     }
 
-    /** One of the folders or scopes over a list. */
-    static TextView chip(Context context, CharSequence text, Runnable onClick) {
-        final TextView view = label(context, 15, true);
-        view.setGravity(Gravity.CENTER);
-        view.setPadding(dp(13), 0, dp(13), 0);
-        view.setText(text);
-        view.setOnClickListener(v -> onClick.run());
-        return view;
+    /**
+     * The glass of the bar with the tabs over one even color: for sheets and for what is scrolled with the list, where
+     * there is nothing to see through.
+     */
+    static BlurredBackgroundDrawable evenGlass(View view, float radius, int under, MusicDock.Colors colors) {
+        final GlassSourceColor source = new GlassSourceColor();
+        source.setColor(under);
+        final BlurredBackgroundDrawable glass = new BlurredBackgroundDrawableViewFactory(source).create(view, BlurredBackgroundProviderImpl.mainTabs(colors));
+        glass.setHasPadding(false);
+        glass.setRadius(dp(radius));
+        view.setBackground(glass);
+        return glass;
     }
 
-    static void styleChip(TextView view, boolean selected) {
-        view.setSelected(selected);
-        view.setTextColor(selected ? accent() : gray());
-        view.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(18), selected ? soft() : 0, ripple()));
+    /** Buttons with a sign and a text side by side on one glass. */
+    static void styleGlassButton(TextView view) {
+        style(view, text(), Theme.createRadSelectorDrawable(ripple(), 23, 23));
     }
 
     /** A pill with an icon and a text. */
@@ -583,9 +595,12 @@ public final class MusicUi {
     }
 
     public static void stylePill(TextView view, boolean primary) {
-        final int color = primary ? onButton() : accent();
+        style(view, primary ? onButton() : accent(), Theme.createSimpleSelectorRoundRectDrawable(dp(25), primary ? button() : soft(), Theme.blendOver(primary ? button() : soft(), 0x26FFFFFF)));
+    }
+
+    private static void style(TextView view, int color, Drawable background) {
         view.setTextColor(color);
-        view.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(25), primary ? button() : soft(), Theme.blendOver(primary ? button() : soft(), 0x26FFFFFF)));
+        view.setBackground(background);
         final int iconRes = view.getTag() instanceof Integer ? (Integer) view.getTag() : 0;
         if (iconRes != 0) {
             final Drawable icon = ContextCompat.getDrawable(view.getContext(), iconRes).mutate();
