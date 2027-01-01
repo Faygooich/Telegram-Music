@@ -21,8 +21,18 @@ public class WaveNewMusicTest {
 
     private static final long HOUR = 3600_000L, DAY = 24 * HOUR, LENGTH = 200_000;
     private static final long NOW = 20_000 * DAY + 20 * HOUR;
-    private static final WaveWeights WEIGHTS = WaveWeights.CURRENT, BEFORE = WaveWeights.PREVIOUS;
+    private static final WaveWeights WEIGHTS = WaveWeights.CURRENT, BEFORE = version3();
     private static final HashSet<Long> NONE = new HashSet<>();
+
+    static WaveWeights version3() {
+        final WaveWeights weights = WaveWeights.previous();
+        weights.version = 3;
+        weights.forwardedShare = 0;
+        weights.similarShare = 0.5;
+        weights.fresh = 0;
+        weights.genreLikeness = 0;
+        return weights;
+    }
 
     private final ArrayList<WaveModel.Song> songs = new ArrayList<>();
     private final ArrayList<WaveModel.Event> events = new ArrayList<>();
@@ -215,12 +225,6 @@ public class WaveNewMusicTest {
         assertTrue(model(WEIGHTS).indexOf("f1") >= 0);
     }
 
-    @Test
-    public void everyFifthSessionIsByFormula3() {
-        for (int session = 1; session <= 20; session++) {
-            assertEquals(session % 5 == 0 ? 3 : 4, WaveSessions.formula(session).version);
-        }
-    }
 
     /* fresh posts */
 

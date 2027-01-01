@@ -153,7 +153,7 @@ public class WaveOfflineTest {
             }
             versions.add(WaveSessions.formula(number).version);
         }
-        assertEquals(Arrays.asList(4, 4, 4, 4, 3, 4, 4, 4, 4, 3), versions);
+        assertEquals(Arrays.asList(5, 5, 5, 5, 4, 5, 5, 5, 5, 4), versions);
     }
 
     /* silence */

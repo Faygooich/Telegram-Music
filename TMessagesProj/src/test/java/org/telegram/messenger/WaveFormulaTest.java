@@ -20,7 +20,7 @@ public class WaveFormulaTest {
     private static final WaveWeights NOW_WEIGHTS = WaveWeights.CURRENT, BEFORE = version2();
 
     static WaveWeights version2() {
-        final WaveWeights weights = WaveWeights.previous();
+        final WaveWeights weights = WaveNewMusicTest.version3();
         weights.version = 2;
         weights.newApart = false;
         weights.skipAltered = false;
@@ -34,8 +34,8 @@ public class WaveFormulaTest {
 
     @Test
     public void versions() {
-        assertEquals(4, WaveWeights.CURRENT.version);
-        assertEquals(3, WaveWeights.PREVIOUS.version);
+        assertEquals(5, WaveWeights.CURRENT.version);
+        assertEquals(4, WaveWeights.PREVIOUS.version);
     }
 
     /* a new song between two familiar ones */

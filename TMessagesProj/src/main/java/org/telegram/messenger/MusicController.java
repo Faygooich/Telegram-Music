@@ -205,6 +205,7 @@ public class MusicController extends BaseController implements NotificationCente
             forgetPlayed(currentAccount);
             MusicSimilar.getInstance(currentAccount).cleanup();
             MusicReserve.getInstance(currentAccount).cleanup();
+            MusicMeasure.getInstance(currentAccount).cleanup();
             MusicWave.getInstance(currentAccount).cleanup();
             started = ready = loading = loadedOnce = catchingUp = wanted = false;
             state = new MusicDatabase.State();
@@ -2529,6 +2530,7 @@ public class MusicController extends BaseController implements NotificationCente
             if (last) {
                 MusicSimilar.getInstance(currentAccount).load();
                 MusicReserve.getInstance(currentAccount).load();
+                MusicMeasure.getInstance(currentAccount).load();
             }
             if (last) {
                 if (!unsaved.isEmpty()) {

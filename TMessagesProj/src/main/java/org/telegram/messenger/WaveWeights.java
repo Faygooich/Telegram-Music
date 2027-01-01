@@ -8,7 +8,18 @@ final class WaveWeights {
 
     static final WaveWeights CURRENT = new WaveWeights(), PREVIOUS = previous();
 
-    int version = 4;
+    int version = 5;
+
+    /* what version 5 has added: the energy of a track is its place among the measured ones of the user, from 0 to 1 */
+
+    /** The most a track loses for a jump of the energy from the one before it; 0 when the order does not look at it. */
+    double energyJump = 0.3;
+    /** A smaller difference costs nothing, and from the second one on it costs the most. */
+    double energyFree = 0.2, energyFull = 0.5;
+    /** Songs of the user that have to be measured before their places say anything. */
+    int energySongs = 50;
+    /** The diary counts larger differences as jumps: in a random order every fourth one is. */
+    double energySharp = 0.5;
 
     /* what version 4 has added */
 
@@ -40,16 +51,20 @@ final class WaveWeights {
     /** The formula before this one, to compare them. */
     static WaveWeights previous() {
         final WaveWeights weights = new WaveWeights();
-        weights.version = 3;
-        weights.forwardedShare = 0;
-        weights.similarShare = 0.5;
-        weights.fresh = 0;
-        weights.genreLikeness = 0;
+        weights.version = 4;
+        weights.energyJump = 0;
         return weights;
     }
 
     /** Every such session goes by {@link #PREVIOUS}. */
     int previousEvery = 5;
+
+    /* measuring the sound of files */
+
+    /** Not while the battery is this warm, degrees. */
+    double measureHeat = 40;
+    /** How often it is looked for files to measure, milliseconds. */
+    long measureEvery = 10 * 60 * 1000L;
 
     /* tracks kept on the phone for the time without the network */
 

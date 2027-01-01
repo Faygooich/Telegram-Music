@@ -168,17 +168,32 @@ public final class MusicJournal {
         public int days;
         /** The formulas that are compared: the one in use and the one before it. */
         public final Formula formula = new Formula(WaveWeights.CURRENT.version), previous = new Formula(WaveWeights.PREVIOUS.version);
-        /** What was compared before the formula in use. */
-        public final Formula pastFormula = new Formula(previous.version), pastPrevious = new Formula(previous.version - 1);
+        /** What was compared before the formula in use, the latest first. */
+        public final Comparison[] past = {new Comparison(4), new Comparison(3)};
         /** New songs by where they came from, and by the formula. */
         public final Formula newOwn = new Formula(MusicJournalTable.NEW_OWN), newSimilar = new Formula(MusicJournalTable.NEW_SIMILAR), newForwarded = new Formula(MusicJournalTable.NEW_FORWARDED);
         public final Formula fresh = new Formula(1), newFormula = new Formula(formula.version), newPrevious = new Formula(previous.version);
+    }
+
+    /** A formula that was in use and the one before it, and how both went with new songs. */
+    public static class Comparison {
+        public final Formula formula, previous, newFormula, newPrevious;
+
+        Comparison(int version) {
+            formula = new Formula(version);
+            previous = new Formula(version - 1);
+            newFormula = new Formula(version);
+            newPrevious = new Formula(version - 1);
+        }
     }
 
     /** Plays of a version of the formula, or of another part of the wave by its number. */
     public static class Formula {
         public final int version;
         public int all, heard, early, liked;
+        /** Neighbours that are both measured, sharp jumps of the energy between them, and the mean difference from 0 to 1. */
+        public int pairs, jumps;
+        public double difference;
 
         Formula(int version) {
             this.version = version;
@@ -265,6 +280,9 @@ public final class MusicJournal {
             }
             if (pick.special != 0) {
                 values.put("special", pick.special);
+            }
+            if (!Double.isNaN(pick.energy)) {
+                values.put("energy", pick.energy);
             }
         }
         play.background = MusicPlay.isInBackground(byHand || skipping, MusicController.getSleepMinutes() != 0, SystemClock.elapsedRealtime() - lastAction, WaveWeights.CURRENT);
@@ -592,11 +610,25 @@ public final class MusicJournal {
                     }
                 }
             }
-            readFormulas(database, MusicJournalTable.selectFormulas(false, WaveWeights.CURRENT), result.formula, result.previous);
-            readFormulas(database, MusicJournalTable.selectFormulas(true, WaveWeights.CURRENT), result.pastFormula, result.pastPrevious);
+            readFormulas(database, MusicJournalTable.selectFormulas(result.formula.version, WaveWeights.CURRENT), result.formula, result.previous);
+            for (Comparison past : result.past) {
+                readFormulas(database, MusicJournalTable.selectFormulas(past.formula.version, WaveWeights.CURRENT), past.formula, past.previous);
+                readFormulas(database, MusicJournalTable.selectNewByFormula(past.formula.version, WaveWeights.CURRENT), past.newFormula, past.newPrevious);
+            }
+            try (Cursor cursor = database.rawQuery(MusicJournalTable.selectJumps(result.formula.version, WaveWeights.CURRENT), null)) {
+                while (cursor.moveToNext()) {
+                    for (Formula formula : new Formula[]{result.formula, result.previous}) {
+                        if (formula.version == cursor.getInt(0)) {
+                            formula.pairs = cursor.getInt(1);
+                            formula.difference = cursor.getDouble(2);
+                            formula.jumps = cursor.getInt(3);
+                        }
+                    }
+                }
+            }
             readFormulas(database, MusicJournalTable.selectNew(WaveWeights.CURRENT), result.newOwn, result.newSimilar, result.newForwarded);
             readFormulas(database, MusicJournalTable.selectFresh(WaveWeights.CURRENT), result.fresh);
-            readFormulas(database, MusicJournalTable.selectNewByFormula(WaveWeights.CURRENT), result.newFormula, result.newPrevious);
+            readFormulas(database, MusicJournalTable.selectNewByFormula(result.formula.version, WaveWeights.CURRENT), result.newFormula, result.newPrevious);
             try (Cursor cursor = database.rawQuery(MusicJournalTable.selectWaveDays(weekAgo), null)) {
                 if (cursor.moveToNext()) {
                     result.days = cursor.getInt(0);

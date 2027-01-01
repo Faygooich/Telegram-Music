@@ -12,6 +12,7 @@ import android.widget.TextView;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MusicController;
 import org.telegram.messenger.MusicCrossfade;
+import org.telegram.messenger.MusicMeasure;
 import org.telegram.messenger.MusicReserve;
 import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.MusicHoldSpeed;
@@ -201,6 +202,7 @@ public class MusicProfileFragment extends MusicFragment {
             updateList();
         }));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_wave, getString(R.string.MusigramReserve), getString(MusicReserve.isOn() ? R.string.MusigramOn : R.string.MusigramOff), this::toggleReserve));
+        items.add(MusicListView.Item.setting(1, R.drawable.musigram_wave, getString(R.string.MusigramMeasure), getString(MusicMeasure.isOn() ? R.string.MusigramOn : R.string.MusigramOff), this::toggleMeasure));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_download, getString(R.string.MusigramDownloads), "", () -> navigation().presentFragment(new MusicStorageFragment())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_equalizer, getString(R.string.MusigramSound), "", () -> navigation().presentFragment(new MusicSoundFragment())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_timer, getString(R.string.MusigramSleep), sleep == 0 ? getString(R.string.MusigramOff) : formatString(R.string.MusigramMinutes, sleep), () -> showSleepTimer(getContext())));
@@ -220,6 +222,12 @@ public class MusicProfileFragment extends MusicFragment {
         items.add(MusicListView.Item.setting(4, R.drawable.musigram_heart, getString(R.string.MusigramSupport), "Boosty", () -> Browser.openUrl(getParentActivity(), SUPPORT)));
         items.add(MusicListView.Item.text(getString(R.string.MusigramAbout)));
         return items;
+    }
+
+    private void toggleMeasure() {
+        MusicMeasure.setOn(!MusicMeasure.isOn());
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(MusicMeasure.isOn() ? R.string.MusigramMeasureOn : R.string.MusigramMeasureOff)).show();
+        updateList();
     }
 
     private void toggleReserve() {

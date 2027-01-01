@@ -24,8 +24,17 @@ final class WavePicker {
     /** Which of the latest tracks were of the seed itself. */
     private final List<Boolean> seedPicks;
     private final HashSet<Integer> taken = new HashSet<>();
+    private final WaveEnergy energies;
+    /** By song, NaN when it is not known; null when the order does not look at it. */
+    private final double[] energy;
+    /** Of the track the next one comes after. */
+    private double before = Double.NaN;
 
     WavePicker(WaveModel model, int mode, Random random) {
+        this(model, mode, random, WaveEnergy.NONE);
+    }
+
+    WavePicker(WaveModel model, int mode, Random random, WaveEnergy energies) {
         this.model = model;
         this.weights = model.weights;
         this.mode = mode;
@@ -34,6 +43,21 @@ final class WavePicker {
         this.groups = model.waveGroups(mode);
         this.artists = model.lastArtists();
         this.seedPicks = model.seedPicks();
+        this.energies = energies;
+        energy = weights.energyJump > 0 ? new double[model.library.songs.size()] : null;
+        for (int song = 0; energy != null && song < energy.length; song++) {
+            energy[song] = energies.of(model.library.songs.get(song).key);
+        }
+    }
+
+    /** What is picked next comes after this track, whether it is in the library or not. */
+    void after(Object song) {
+        before = energies.of(song);
+    }
+
+    /** What is picked next may be of any energy. */
+    void afterNothing() {
+        before = Double.NaN;
     }
 
     static double[] shares(WaveModel model, int mode) {
@@ -54,6 +78,7 @@ final class WavePicker {
         if (index >= 0) {
             take(index);
         }
+        after(song);
     }
 
     /** A track that must not be picked. */
@@ -127,10 +152,23 @@ final class WavePicker {
             }
             final int group = lagging(found);
             if (group >= 0) {
-                return take(choose(found[group]));
+                return take(even(choose(found[group]), group, gap, sides));
             }
         }
         return null;
+    }
+
+    /**
+     * A measured song that is to come after a measured one is chosen again among the measured ones of the same group, where
+     * a jump of the energy costs a part of the score. A song that is not measured stays: it comes nearly as often as if nothing was.
+     */
+    private int even(int chosen, int group, int gap, int sides) {
+        return energy == null || Double.isNaN(before) || Double.isNaN(energy[chosen]) ? chosen : choose(best(group, gap, weights.best, false, sides, true), true);
+    }
+
+    /** With the loss for the energy. */
+    private double evenScore(int song) {
+        return model.score(song) - WaveEnergy.penalty(before, energy[song], weights);
     }
 
     /**
@@ -176,17 +214,22 @@ final class WavePicker {
 
     /** The best songs of a group that may play now, from the best one. Of equal ones the fresher post goes first. */
     private int[] best(int group, int gap, int limit, boolean byTaste, int sides) {
+        return best(group, gap, limit, byTaste, sides, false);
+    }
+
+    /** @param even only measured ones, by the {@link #evenScore} */
+    private int[] best(int group, int gap, int limit, boolean byTaste, int sides, boolean even) {
         final HashSet<String> near = new HashSet<>(artists.subList(0, Math.min(gap, artists.size())));
         final List<WaveModel.Song> songs = model.library.songs;
         final int[] result = new int[limit];
         int size = 0;
         for (int song = 0; song < songs.size(); song++) {
-            if (model.group(song) != group || model.isBanned(song) || size == limit && !isBetter(song, result[size - 1], byTaste)
+            if (model.group(song) != group || model.isBanned(song) || even && Double.isNaN(energy[song]) || size == limit && !isBetter(song, result[size - 1], byTaste, even)
                 || taken.contains(song) || near.contains(songs.get(song).artist) || sides != ANY && (model.side(song) & sides) == 0) {
                 continue;
             }
             int at = size < limit ? size++ : size - 1;
-            while (at > 0 && isBetter(song, result[at - 1], byTaste)) {
+            while (at > 0 && isBetter(song, result[at - 1], byTaste, even)) {
                 result[at] = result[at - 1];
                 at--;
             }
@@ -195,17 +238,22 @@ final class WavePicker {
         return Arrays.copyOf(result, size);
     }
 
-    private boolean isBetter(int a, int b, boolean byTaste) {
-        final double difference = byTaste ? model.taste(a) - model.taste(b) : model.score(a) - model.score(b);
+    private boolean isBetter(int a, int b, boolean byTaste, boolean even) {
+        final double difference = byTaste ? model.taste(a) - model.taste(b) : even ? evenScore(a) - evenScore(b) : model.score(a) - model.score(b);
         // the same numbers added in another order are not quite the same
         return Math.abs(difference) > 1e-9 ? difference > 0 : model.library.songs.get(a).date > model.library.songs.get(b).date;
     }
 
     private int choose(int[] songs) {
+        return choose(songs, false);
+    }
+
+    private int choose(int[] songs, boolean even) {
         final double[] chances = new double[songs.length];
         double sum = 0;
         for (int i = 0; i < songs.length; i++) {
-            sum += chances[i] = Math.exp((model.score(songs[i]) - model.score(songs[0])) / weights.randomness);
+            final double worse = even ? evenScore(songs[i]) - evenScore(songs[0]) : model.score(songs[i]) - model.score(songs[0]);
+            sum += chances[i] = Math.exp(worse / weights.randomness);
         }
         double left = random.nextDouble() * sum;
         for (int i = 0; i < songs.length; i++) {
@@ -220,6 +268,7 @@ final class WavePicker {
     private WaveModel.Song take(int index) {
         final WaveModel.Song song = model.library.songs.get(index);
         taken.add(index);
+        before = energies.of(song.key);
         groups.add(0, model.group(index));
         artists.add(0, song.artist == null ? "" : song.artist);
         if (model.hasSeed()) {

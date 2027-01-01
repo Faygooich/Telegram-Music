@@ -9,6 +9,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -72,10 +73,12 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         final int reason;
         /** Version of the formula, and the session of {@link WaveSessions} it was for. */
         final int formula, session;
+        /** Of {@link WaveEnergy}, NaN when it was not known. */
+        final double energy;
         /** The track has started: when it is played once more, it is not the choice of the wave. */
         private boolean started;
 
-        Pick(int mode, double expected, boolean similar, int origin, boolean fresh, int special, int reason, int formula, int session) {
+        Pick(int mode, double expected, boolean similar, int origin, boolean fresh, int special, int reason, int formula, int session, double energy) {
             this.mode = mode;
             this.expected = expected;
             this.similar = similar;
@@ -85,6 +88,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             this.reason = reason;
             this.formula = formula;
             this.session = session;
+            this.energy = energy;
         }
     }
 
@@ -480,12 +484,16 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     /** Forgets what has played in this session and brings more of the forgotten music for a while. The taste stays. */
     public void shake() {
         prefs().edit().putLong("wave_shaken", System.currentTimeMillis()).apply();
+        shaking = true;
         if (starting) {
             signal(true, false);
         } else if (isPlaying()) {
             signal(false, false);
         }
+        shaking = false;
     }
+
+    private boolean shaking;
 
     /* after a playlist */
 
@@ -574,6 +582,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     private static final class Signal {
         int number, generation, mode, queueToken;
         boolean start, keepNext;
+        /** The wave was just shaken: the first track may be of any energy. */
+        boolean shaking;
         /** Only files that are on the phone may play. */
         boolean offline;
         /** The tracks are for the end of a playlist. */
@@ -621,6 +631,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         signal.number = ++lastSignal;
         signal.generation = generation;
         signal.start = start;
+        signal.shaking = shaking;
         signal.offline = isOffline();
         signal.keepNext = keepNext;
         signal.mode = getMode();
@@ -675,6 +686,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             final HashMap<Long, Long> newRests = signal.rests == null ? new HashMap<>() : WaveChannels.newRests(playEvents, signal.rests, WaveWeights.CURRENT);
             signal.hidden.addAll(newRests.keySet());
             final ArrayList<Choice> choices = choose(signal);
+            lastChoice = (int) ((System.nanoTime() - time) / 1_000_000);
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("wave: " + copies.size() + " songs, " + this.plays.size() + " plays, " + (System.nanoTime() - time) / 1_000_000 + " ms");
             }
@@ -699,12 +711,18 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
 
     private void takeBans(Signal signal) {
         signal.marks = new ArrayList<>(marks());
-        signal.hidden = MusicController.getInstance(account).getArchivedIds();
-        for (MusicJournal.Mark mark : signal.marks) {
+        signal.hidden = getHiddenIds();
+    }
+
+    /** Places that are hidden in the library or kept out of the wave. */
+    HashSet<Long> getHiddenIds() {
+        final HashSet<Long> result = MusicController.getInstance(account).getArchivedIds();
+        for (MusicJournal.Mark mark : marks()) {
             if (mark.isPlace()) {
-                signal.hidden.add(mark.dialogId);
+                result.add(mark.dialogId);
             }
         }
+        return result;
     }
 
     private Tracks takeTracks() {
@@ -1099,12 +1117,19 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         if (signal.seeds != null) {
             signal.seeds = WaveChannels.seeds(model, signal.seeds, WaveWeights.CURRENT);
         }
-        final WavePicker picker = new WavePicker(model, signal.mode, new Random());
+        final WaveEnergy energies = energies(playable);
+        final WavePicker picker = new WavePicker(model, signal.mode, new Random(), energies);
         for (MusicSong song : signal.played) {
             picker.skip(keyOf(song));
         }
+        if (!signal.played.isEmpty()) {
+            picker.after(keyOf(signal.played.get(signal.played.size() - 1))); // it plays now
+        }
         for (MusicSong song : signal.kept) {
             picker.keep(keyOf(song));
+        }
+        if (signal.shaking) {
+            picker.afterNothing();
         }
         final ArrayList<WaveModel.Song> chosen = new ArrayList<>();
         if (signal.start && seed != null) {
@@ -1132,9 +1157,39 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             if (phone != null) {
                 track.mediaExists = true; // the player passes by those it does not know to be on the phone
             }
-            result.add(new Choice(track, new Pick(signal.mode, model.taste(index), song.similar, originOf(model.group(index)), model.isFresh(index), special, model.reason(index), weights.version, session)));
+            result.add(new Choice(track, new Pick(signal.mode, model.taste(index), song.similar, originOf(model.group(index)), model.isFresh(index), special, model.reason(index), weights.version, session, energies.of(song.key))));
         }
         return result;
+    }
+
+    /** How long the latest choice took, milliseconds; 0 when there was none yet. */
+    private static volatile int lastChoice;
+
+    public static int getLastChoice() {
+        return lastChoice;
+    }
+
+    /** Energy by song: of the copy that is to play, or else of any other one. @param playable by song */
+    private WaveEnergy energies(HashMap<Object, MessageObject> playable) {
+        final MusicMeasure measure = MusicMeasure.getInstance(account);
+        final HashMap<Object, Float> result = new HashMap<>();
+        final float[] own = new float[library.songs.size()];
+        int count = 0;
+        for (WaveModel.Song song : library.songs) {
+            final MessageObject track = playable.get(song.key);
+            float energy = track == null ? Float.NaN : measure.energyOf(track.getDocument().id);
+            final ArrayList<MessageObject> tracks = copies.get(song.key).tracks;
+            for (int i = 0; i < tracks.size() && Float.isNaN(energy); i++) {
+                energy = measure.energyOf(tracks.get(i).getDocument().id);
+            }
+            if (!Float.isNaN(energy)) {
+                result.put(song.key, energy);
+                if (!song.similar) {
+                    own[count++] = energy;
+                }
+            }
+        }
+        return new WaveEnergy(result, Arrays.copyOf(own, count), WaveWeights.CURRENT);
     }
 
     private static int originOf(int group) {
@@ -1324,7 +1379,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         }
         if (copy != null && pick != null) {
             final int origin = similar || pick.origin == 0 ? pick.origin : MusicJournalTable.NEW_OWN;
-            picks.put(copy, new Pick(pick.mode, pick.expected, similar, origin, pick.fresh, pick.special, pick.reason, pick.formula, pick.session));
+            picks.put(copy, new Pick(pick.mode, pick.expected, similar, origin, pick.fresh, pick.special, pick.reason, pick.formula, pick.session, pick.energy));
         }
         MediaController.getInstance().replaceFailed(copy);
     }

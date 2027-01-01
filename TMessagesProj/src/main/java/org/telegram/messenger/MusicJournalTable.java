@@ -5,7 +5,7 @@ import java.util.ArrayList;
 /** Musigram: the file of {@link MusicJournal} as SQL, apart from Android for the tests to run it. */
 final class MusicJournalTable {
 
-    static final int VERSION = 6;
+    static final int VERSION = 7;
 
     /** {@code wave_mode} of a play outside the wave; null in the records made before version 2. */
     static final int WAVE_NONE = 0;
@@ -57,17 +57,36 @@ final class MusicJournalTable {
         return selectMetrics("IFNULL(wave_mode, 0)", "(wave_mode > 0 OR place = 'mix' AND place_id = " + MusicController.FILTER_ALL + ")", weights);
     }
 
-    /** Since the formula in use has begun to play. Nothing is since then while it has not. */
-    private static final String SINCE = "(SELECT MIN(id) FROM plays WHERE formula = " + WaveWeights.CURRENT.version + ")";
+    /**
+     * While the formula of this version was in use: from its first play to the first one of a later formula. Nothing while
+     * it has not played.
+     */
+    private static String whileUsed(String id, int version) {
+        return id + " >= (SELECT MIN(id) FROM plays WHERE formula = " + version + ") AND " + id + " < IFNULL((SELECT MIN(id) FROM plays WHERE formula > " + version + "), " + id + " + 1)";
+    }
 
     /**
      * The same by the version of the formula, in sessions made for these versions to be compared. The one before was in use
      * earlier too, and was compared with its own one before: these plays are not mixed.
      *
-     * @param past what was before the formula in use
+     * @param version the later one of the two that are compared
      */
-    static String selectFormulas(boolean past, WaveWeights weights) {
-        return selectMetrics("formula", "wave_mode > 0 AND session IS NOT NULL AND " + (past ? "id < IFNULL(" + SINCE + ", id + 1)" : "id >= " + SINCE), weights);
+    static String selectFormulas(int version, WaveWeights weights) {
+        return selectMetrics("formula", "wave_mode > 0 AND session IS NOT NULL AND " + whileUsed("id", version), weights);
+    }
+
+    /**
+     * How the energy went from track to track in the usual wave, by the version of the formula: version, pairs of tracks
+     * that are both measured, the mean difference, and how many of the differences are sharp ones.
+     *
+     * @param version as in {@link #selectFormulas}
+     */
+    static String selectJumps(int version, WaveWeights weights) {
+        return "SELECT formula AS mode, COUNT(*), AVG(jump), SUM(jump > " + weights.energySharp + ") FROM (SELECT plays.formula AS formula, ABS(plays.energy - before.energy) AS jump"
+            + " FROM plays JOIN plays AS before ON before.id = (SELECT MAX(id) FROM plays AS other WHERE other.id < plays.id)"
+            + " WHERE plays.wave_mode > 0 AND before.wave_mode > 0 AND plays.session = before.session AND plays.formula = before.formula"
+            + " AND plays.energy IS NOT NULL AND before.energy IS NOT NULL AND plays.by_hand = 0 AND plays.special IS NULL AND before.special IS NULL"
+            + " AND " + whileUsed("plays.id", version) + ") GROUP BY formula";
     }
 
     /** The same for new songs by their {@code origin}. */
@@ -81,8 +100,8 @@ final class MusicJournalTable {
     }
 
     /** The same for new songs by the version of the formula. */
-    static String selectNewByFormula(WaveWeights weights) {
-        return selectMetrics("formula", "wave_mode > 0 AND origin IS NOT NULL AND session IS NOT NULL AND id >= " + SINCE, weights);
+    static String selectNewByFormula(int version, WaveWeights weights) {
+        return selectMetrics("formula", "wave_mode > 0 AND origin IS NOT NULL AND session IS NOT NULL AND " + whileUsed("id", version), weights);
     }
 
     private static String selectMetrics(String by, String where, WaveWeights weights) {
@@ -148,6 +167,10 @@ final class MusicJournalTable {
             // where a song came from that was new, and 1 for a fresh post of a loved artist
             result.add("ALTER TABLE plays ADD COLUMN origin INTEGER");
             result.add("ALTER TABLE plays ADD COLUMN fresh INTEGER");
+        }
+        if (from < 7) {
+            // place of the song among the measured ones by its energy, from 0 to 1, as it was when the wave chose it
+            result.add("ALTER TABLE plays ADD COLUMN energy REAL");
         }
         return result;
     }

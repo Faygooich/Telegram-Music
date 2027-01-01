@@ -329,6 +329,14 @@
     <string name="MusigramSkipSilenceInfo">Silence at the start and at the end of a track is left out. It is found while the track plays, so this works from the second time.</string>
     <string name="MusigramFormulas">Two formulas of the wave. Every fifth session goes by the previous one.</string>
     <string name="MusigramFormulasPast">Earlier, before formula %1$d:</string>
+    <string name="MusigramMeasure">Measure the music</string>
+    <string name="MusigramMeasureOn">The phone finds out the tempo and the energy of tracks: of downloaded ones while charging, of the others while they play</string>
+    <string name="MusigramMeasureOff">New tracks are not measured. What is measured already stays</string>
+    <string name="MusigramEnergy">How even the wave is: the difference in energy of tracks next to each other. In a random order about 25% are sharp jumps, and the difference is about 33.</string>
+    <string name="MusigramEnergyLine">pairs: %1$d, sharp jumps %2$d%%, mean difference %3$d of 100</string>
+    <string name="MusigramMeasured">Measured tracks: %1$d, with a tempo: %2$d. Waiting for the charger: %3$d, could not be measured: %4$d</string>
+    <string name="MusigramMeasuredTime">%1$s s for a file on average</string>
+    <string name="MusigramChoiceTime">The latest choice of tracks: %1$d ms</string>
     <string name="MusigramNewMusic">New music</string>
     <string name="MusigramNewOwn">From your channels</string>
     <string name="MusigramNewSimilar">From similar ones</string>

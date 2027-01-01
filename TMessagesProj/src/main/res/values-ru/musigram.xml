@@ -337,6 +337,14 @@
     <string name="MusigramSkipSilenceInfo">Тишина в начале и в конце трека пропускается. Она находится, пока трек играет, поэтому работает со второго раза.</string>
     <string name="MusigramFormulas">Две формулы волны. Каждая пятая сессия идёт по прошлой.</string>
     <string name="MusigramFormulasPast">Раньше, до формулы %1$d:</string>
+    <string name="MusigramMeasure">Измерять музыку</string>
+    <string name="MusigramMeasureOn">Телефон узнает темп и энергию треков: скачанных на зарядке, остальных, пока они играют</string>
+    <string name="MusigramMeasureOff">Новые треки не измеряются. Уже измеренное остаётся</string>
+    <string name="MusigramEnergy">Ровность волны: насколько энергия соседних треков разная. При случайном порядке скачков около 25%, разница около 33.</string>
+    <string name="MusigramEnergyLine">переходов: %1$d, резких скачков %2$d%%, средняя разница %3$d из 100</string>
+    <string name="MusigramMeasured">Измерено треков: %1$d, темп найден у %2$d. Ждут зарядки: %3$d, не удалось измерить: %4$d</string>
+    <string name="MusigramMeasuredTime">На один файл в среднем %1$s с</string>
+    <string name="MusigramChoiceTime">Последний выбор треков: %1$d мс</string>
     <string name="MusigramNewMusic">Новая музыка</string>
     <string name="MusigramNewOwn">Из своих каналов</string>
     <string name="MusigramNewSimilar">Из похожих</string>

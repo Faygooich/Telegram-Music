@@ -54,7 +54,11 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
             knownSeconds = saved[1];
         }
         knownSilence = MusicSound.getSilence(key);
+        cutter = MusicMeasure.listenTo(track);
     }
+
+    /** Takes the sound for its energy to be found out, as it is in the file; null when that is not needed. */
+    private WaveSound.Cutter cutter;
 
     /* silence at the ends */
 
@@ -114,6 +118,9 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
             return;
         }
         if (inputAudioFormat.sampleRate != sampleRate || inputAudioFormat.channelCount != channels) {
+            if (sampleRate != 0) {
+                cutter = null;
+            }
             sampleRate = inputAudioFormat.sampleRate;
             channels = inputAudioFormat.channelCount;
             block = new float[BLOCK * channels];
@@ -137,6 +144,7 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
     protected void onReset() {
         saveLoudness();
         saveSilence();
+        cutter = null;
         ending = draining = false;
         sampleRate = channels = 0;
     }
@@ -156,6 +164,11 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
                 block[i] = floats ? input.getFloat() : input.getShort() / 32768f;
             }
             listenForSilence(count);
+            if (moved) {
+                cutter = null; // it is not known where in the track this is
+            } else if (cutter != null) {
+                cutter.add(block, count, channels, sampleRate);
+            }
             handleBlock(count);
             limit(count, output);
             frames -= count;

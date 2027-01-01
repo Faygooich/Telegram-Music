@@ -15,6 +15,8 @@ import android.widget.TextView;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicJournal;
+import org.telegram.messenger.MusicMeasure;
+import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.Components.LayoutHelper;
@@ -22,6 +24,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.Locale;
 
 /** Musigram: the diary, what was played and when, with the songs played most of all on top. */
 public class MusicJournalFragment extends MusicFragment {
@@ -47,7 +50,7 @@ public class MusicJournalFragment extends MusicFragment {
         title.setText(getString(R.string.MusigramJournal));
         bar.addView(title, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 8, 0, 0, 0));
         clearButton = MusicUi.button(context, R.drawable.msg_delete, R.string.MusigramJournalClear, this::askClear);
-        metricsButton = MusicUi.button(context, R.drawable.msg_stats, R.string.MusigramWaveMetrics, () -> MusicJournal.loadMetrics(currentAccount, this::showMetrics));
+        metricsButton = MusicUi.button(context, R.drawable.msg_stats, R.string.MusigramWaveMetrics, () -> MusicJournal.loadMetrics(currentAccount, metrics -> MusicMeasure.loadStats(currentAccount, sound -> showMetrics(metrics, sound))));
         bar.addView(metricsButton, LayoutHelper.createLinear(48, 48));
         clearButton.setVisibility(View.GONE);
         bar.addView(clearButton, LayoutHelper.createLinear(48, 48));
@@ -167,7 +170,7 @@ public class MusicJournalFragment extends MusicFragment {
     }
 
     /** Whether the wave is better than the mix, counted on this phone. */
-    private void showMetrics(MusicJournal.Metrics metrics) {
+    private void showMetrics(MusicJournal.Metrics metrics, MusicMeasure.Stats sound) {
         final Context context = getContext();
         if (context == null) {
             return;
@@ -202,16 +205,46 @@ public class MusicJournalFragment extends MusicFragment {
         text.append("\n\n").append(getString(R.string.MusigramFormulas));
         addFormula(text, R.string.MusigramFormulaNow, metrics.formula);
         addFormula(text, R.string.MusigramFormulaBefore, metrics.previous);
-        if (metrics.pastFormula.all + metrics.pastPrevious.all > 0) {
-            text.append("\n\n").append(formatString(R.string.MusigramFormulasPast, metrics.formula.version));
-            addFormula(text, R.string.MusigramFormulaNow, metrics.pastFormula);
-            addFormula(text, R.string.MusigramFormulaBefore, metrics.pastPrevious);
+        text.append("\n\n").append(getString(R.string.MusigramEnergy));
+        addJumps(text, R.string.MusigramFormulaNow, metrics.formula);
+        addJumps(text, R.string.MusigramFormulaBefore, metrics.previous);
+        text.append("\n\n").append(formatString(R.string.MusigramMeasured, sound.measured, sound.withTempo, sound.waiting, sound.failed));
+        if (sound.seconds > 0) {
+            text.append("\n\n").append(formatString(R.string.MusigramMeasuredTime, String.format(Locale.getDefault(), "%.1f", sound.seconds)));
+        }
+        if (MusicWave.getLastChoice() > 0) {
+            text.append("\n\n").append(formatString(R.string.MusigramChoiceTime, MusicWave.getLastChoice()));
+        }
+        for (MusicJournal.Comparison past : metrics.past) {
+            if (past.formula.all + past.previous.all == 0) {
+                continue;
+            }
+            text.append("\n\n").append(formatString(R.string.MusigramFormulasPast, past.formula.version + 1));
+            addFormula(text, R.string.MusigramFormulaNow, past.formula);
+            addFormula(text, R.string.MusigramFormulaBefore, past.previous);
+            if (past.newFormula.all + past.newPrevious.all > 0) {
+                text.append("\n\n").append(getString(R.string.MusigramNewAll));
+                addNew(text, formatString(R.string.MusigramFormulaNow, past.newFormula.version), past.newFormula);
+                addNew(text, formatString(R.string.MusigramFormulaBefore, past.newPrevious.version), past.newPrevious);
+            }
         }
         new AlertDialog.Builder(context)
             .setTitle(getString(R.string.MusigramWaveMetrics))
             .setMessage(text)
             .setPositiveButton(getString(R.string.OK), null)
             .create().show();
+    }
+
+    private static void addJumps(StringBuilder text, int title, MusicJournal.Formula formula) {
+        text.append("\n\n").append(formatString(title, formula.version)).append(": ");
+        if (formula.pairs == 0) {
+            text.append(getString(R.string.MusigramFormulaFew));
+            return;
+        }
+        text.append(formatString(R.string.MusigramEnergyLine, formula.pairs, Math.round(formula.jumps * 100f / formula.pairs), (int) Math.round(formula.difference * 100)));
+        if (formula.pairs < ENOUGH) {
+            text.append(" (").append(getString(R.string.MusigramFormulaFew)).append(")");
+        }
     }
 
     private static void addFormula(StringBuilder text, int title, MusicJournal.Formula formula) {
