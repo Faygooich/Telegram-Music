@@ -21,10 +21,19 @@ final class WaveChannels {
         /** Asks for channels similar to this one, not for its tracks. */
         final boolean similar;
         final long channel;
+        /** Asks which channel has this name, null when it asks for something else. */
+        final String name;
 
         Request(boolean similar, long channel) {
             this.similar = similar;
             this.channel = channel;
+            this.name = null;
+        }
+
+        Request(String name) {
+            this.similar = false;
+            this.channel = 0;
+            this.name = name;
         }
     }
 
@@ -61,6 +70,9 @@ final class WaveChannels {
     /** What was found from each, the most similar first. */
     final HashMap<Long, List<Long>> found = new HashMap<>();
     final HashMap<Long, Channel> channels = new HashMap<>();
+    /** Channels of the genres the user has chosen, by name: 0 when it was not asked yet which one it is, {@link #NOBODY} when there is no such. */
+    final LinkedHashMap<String, Long> starters = new LinkedHashMap<>();
+    static final long NOBODY = 1;
 
     WaveChannels(WaveWeights weights) {
         this.weights = weights;
@@ -70,7 +82,74 @@ final class WaveChannels {
 
     /** It is time to choose anew the channels to look from. */
     boolean isDue(long now) {
-        return now >= pausedUntil && (seeds.isEmpty() || now - started >= weights.similarRefresh);
+        return now >= pausedUntil && !starters.containsValue(0L) && (seeds.isEmpty() || now - started >= weights.similarRefresh);
+    }
+
+    /* channels of the chosen genres */
+
+    /** What is known of the channels that stay is kept. @return whether anything has changed */
+    boolean setStarters(List<String> names) {
+        if (names.equals(new ArrayList<>(starters.keySet()))) {
+            return false;
+        }
+        final HashMap<String, Long> known = new HashMap<>(starters);
+        starters.clear();
+        for (String name : names) {
+            starters.put(name, known.containsKey(name) ? known.get(name) : 0L);
+        }
+        seeds.clear(); // similar ones are looked for from other channels now
+        return true;
+    }
+
+    /** @param channel null when there is no such channel, or nothing may play from it */
+    void onNamed(String name, Long channel) {
+        if (!starters.containsKey(name)) {
+            return;
+        }
+        starters.put(name, channel == null ? NOBODY : channel);
+        if (channel != null && !channels.containsKey(channel)) {
+            channels.put(channel, new Channel());
+        }
+    }
+
+    /** Those that are known, the best first. */
+    ArrayList<Long> starterIds() {
+        final ArrayList<Long> result = new ArrayList<>();
+        for (long channel : starters.values()) {
+            if (channel < 0 && !result.contains(channel)) {
+                result.add(channel);
+            }
+        }
+        return result;
+    }
+
+    /** There is no track of the chosen genres yet, but there may be soon. @param banned channels that may not play */
+    boolean isStarting(Set<Long> banned, long now) {
+        if (now < pausedUntil) {
+            return false;
+        }
+        boolean more = starters.containsValue(0L);
+        for (long id : starterIds()) {
+            if (banned.contains(id)) {
+                continue;
+            }
+            if (channels.get(id).tracks > 0) {
+                return false;
+            }
+            more |= channels.get(id).updated == 0;
+        }
+        return more;
+    }
+
+    /** Own channels to look for similar ones from, and after them those of the genres while there is a place. */
+    ArrayList<Long> withStarters(List<Long> own) {
+        final ArrayList<Long> result = new ArrayList<>(own);
+        for (long id : starterIds()) {
+            if (result.size() < weights.similarSeeds && channels.get(id).tracks > 0 && !result.contains(id)) {
+                result.add(id);
+            }
+        }
+        return result;
     }
 
     /** What was found before stays until the new answers come. */
@@ -211,11 +290,14 @@ final class WaveChannels {
                 }
             }
         }
+        final ArrayList<Long> starting = starterIds();
+        places.keySet().removeAll(starting);
         final ArrayList<Long> result = new ArrayList<>(places.keySet());
         Collections.sort(result, (a, b) -> {
             final int[] first = places.get(a), second = places.get(b);
             return first[0] != second[0] ? Integer.compare(second[0], first[0]) : first[1] != second[1] ? Integer.compare(first[1], second[1]) : Long.compare(a, b);
         });
+        result.addAll(0, starting); // the user has asked for them
         return result;
     }
 
@@ -228,6 +310,16 @@ final class WaveChannels {
     Request next(Set<Long> banned, long now) {
         if (now < pausedUntil) {
             return null;
+        }
+        // a channel and at once its tracks: the music is waited for
+        for (Map.Entry<String, Long> starter : starters.entrySet()) {
+            final long id = starter.getValue();
+            if (id == 0) {
+                return new Request(starter.getKey());
+            }
+            if (id < 0 && !banned.contains(id) && isOld(channels.get(id), now)) {
+                return new Request(false, id);
+            }
         }
         for (Map.Entry<Long, Long> seed : seeds.entrySet()) {
             if (seed.getValue() == 0) {
@@ -316,6 +408,7 @@ final class WaveChannels {
     /** Takes out the channels that are not similar to anything any more, and that nothing is forwarded from. @return them */
     ArrayList<Long> forgetLost() {
         final HashSet<Long> there = new HashSet<>(forwarded);
+        there.addAll(starterIds());
         for (List<Long> list : found.values()) {
             there.addAll(list);
         }

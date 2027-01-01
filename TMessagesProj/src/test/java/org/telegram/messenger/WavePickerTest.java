@@ -311,6 +311,69 @@ public class WavePickerTest {
 
     /* made up music */
 
+    /* channels of the chosen genres, while there is little own music */
+
+    private WaveModel withGuests(int own, int... channels) {
+        clear();
+        for (int i = 0; i < own; i++) {
+            song("own" + i, "a" + i, 1);
+        }
+        final ArrayList<WaveModel.Song> all = new ArrayList<>(songs);
+        for (int channel = 0; channel < channels.length; channel++) {
+            for (int i = 0; i < channels[channel]; i++) {
+                all.add(new WaveModel.Song("g" + channel + "_" + i, "g" + channel + "_" + i, new long[]{-10 - channel}, new int[]{i}, NOW - i * HOUR, true));
+            }
+        }
+        return model(new WaveModel.Library(all, Collections.singleton(1L), WEIGHTS), NOW);
+    }
+
+    private static int guestsOf(List<WaveModel.Song> chosen) {
+        int result = 0;
+        for (WaveModel.Song song : chosen) {
+            result += song.places[0] < 0 ? 1 : 0;
+        }
+        return result;
+    }
+
+    @Test
+    public void guestsFillAnEmptyLibrary() {
+        final WaveModel model = withGuests(0, 60, 60, 60, 60, 60);
+        assertNull(new WavePicker(model, WaveModel.MODE_USUAL, new Random(1)).first()); // as it was
+        final WavePicker picker = new WavePicker(model, WaveModel.MODE_USUAL, new Random(1), WaveEnergy.NONE, 1);
+        assertNotNull(picker.first());
+        assertEquals(30, picker.next(30).size());
+    }
+
+    @Test
+    public void guestsTakeTheirShare() {
+        final WaveModel model = withGuests(75, 60, 60, 60, 60, 60);
+        final int guests = guestsOf(new WavePicker(model, WaveModel.MODE_USUAL, new Random(1), WaveEnergy.NONE, 0.5).next(40));
+        assertTrue("guests " + guests, guests >= 17 && guests <= 23);
+        assertEquals(0, guestsOf(new WavePicker(model, WaveModel.MODE_USUAL, new Random(1), WaveEnergy.NONE, 0).next(40)));
+        for (int mode : new int[]{WaveModel.MODE_FAVORITE, WaveModel.MODE_FORGOTTEN}) {
+            assertEquals(0, guestsOf(new WavePicker(model, mode, new Random(1), WaveEnergy.NONE, 0.5).next(20)));
+        }
+        double sum = 0;
+        for (double share : WavePicker.shares(model, WaveModel.MODE_USUAL, 0.5)) {
+            sum += share;
+        }
+        assertEquals(1, sum, 1e-9);
+    }
+
+    /** One channel posts ten times more than the others. */
+    @Test
+    public void guestsComeFromAllChannelsInTurn() {
+        final List<WaveModel.Song> chosen = new WavePicker(withGuests(0, 300, 30, 30, 30, 30), WaveModel.MODE_USUAL, new Random(1), WaveEnergy.NONE, 1).next(40);
+        assertEquals(40, chosen.size());
+        for (int i = 1; i < chosen.size(); i++) {
+            for (int j = Math.max(0, i - WaveStarters.APART); j < i; j++) {
+                assertTrue("near " + i, chosen.get(i).places[0] != chosen.get(j).places[0]);
+            }
+        }
+        // with a single channel there is nothing to take turns with
+        assertEquals(20, new WavePicker(withGuests(0, 60), WaveModel.MODE_USUAL, new Random(1), WaveEnergy.NONE, 1).next(20).size());
+    }
+
     private void clear() {
         songs.clear();
         events.clear();

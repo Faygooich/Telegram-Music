@@ -651,6 +651,7 @@ final class WaveModel {
     private final ArrayDeque<Boolean> seedPicks = new ArrayDeque<>();
     /** The latest one first. */
     private final ArrayDeque<String> lastArtists = new ArrayDeque<>();
+    private final ArrayDeque<Long> lastPlaces = new ArrayDeque<>();
 
     /** By song of the library. */
     private final double[] taste, score;
@@ -784,6 +785,7 @@ final class WaveModel {
             }
             // ArrayDeque takes no null
             push(lastArtists, event.artist == null ? "" : event.artist, weights.artistGaps[0]);
+            push(lastPlaces, event.place, WaveStarters.APART);
             if (event.uncounted) {
                 lastUncounted[song] = time;
                 continue;
@@ -811,7 +813,7 @@ final class WaveModel {
             if (!Double.isNaN(rating)) {
                 final boolean heard = event.isHeard(weights);
                 if (!known[song]) {
-                    if (!event.similar) { // those do not play where this share is used
+                    if (!event.similar) { // those have a share of their own
                         newAll = newAll * weights.newFade + share;
                         newHeard = newHeard * weights.newFade + (heard ? share : 0);
                     }
@@ -1232,6 +1234,11 @@ final class WaveModel {
     /** Groups of the latest tracks of the wave in this mode, the last one first. */
     List<Integer> waveGroups(int mode) {
         return new ArrayList<>(specialSince != 0 ? specialGroups : waveGroups.get(mode));
+    }
+
+    /** Channels and playlists of the latest tracks, the last one first; 0 when not known. */
+    List<Long> lastPlaces() {
+        return new ArrayList<>(lastPlaces);
     }
 
     /** Artists of the latest tracks, the last one first; empty when not known. */

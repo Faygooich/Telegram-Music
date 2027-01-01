@@ -21,6 +21,12 @@ public final class MusicUpdate {
     private static final String API = "https://api.github.com/repos/Faygooich/Telegram-Music/releases?per_page=20";
     private static final String PAGE = "https://github.com/Faygooich/Telegram-Music/releases";
 
+    private static final String STARTERS = "https://raw.githubusercontent.com/Faygooich/Telegram-Music/main/docs/wave-starters.txt";
+    private static final String KEY_STARTERS = "musigramStarters", KEY_STARTERS_CHECKED = "musigramStartersChecked";
+    private static final long STARTERS_INTERVAL = 7 * 24 * 60 * 60 * 1000L;
+    private static boolean checkingStarters;
+    private static long lastStartersTry;
+
     private static final String KEY_VERSION = "musigramUpdateVersion", KEY_SEEN = "musigramUpdateSeen", KEY_CHECKED = "musigramUpdateChecked";
     /** GitHub takes 60 requests an hour from one address, and people behind one provider may share it. */
     private static final long INTERVAL = 6 * 60 * 60 * 1000L, RETRY = 15 * 60 * 1000L;
@@ -70,7 +76,7 @@ public final class MusicUpdate {
             String found = null;
             boolean answered = false;
             try {
-                found = newest(new JSONArray(load()));
+                found = newest(new JSONArray(load(API)));
                 answered = true;
             } catch (Exception e) {
                 FileLog.e(e);
@@ -89,13 +95,50 @@ public final class MusicUpdate {
         }, "musicUpdate").start();
     }
 
-    private static String load() throws IOException {
-        final HttpURLConnection connection = (HttpURLConnection) new URL(API).openConnection();
+    /** The channels of genres as they are on GitHub, null when they were not asked for yet. */
+    static String getStarters() {
+        return prefs().getString(KEY_STARTERS, null);
+    }
+
+    /** Asks GitHub for the channels of genres once a week. Only for those who have chosen a genre. @param changed on the main thread, when there are others */
+    static void checkStarters(Runnable changed) {
+        final long now = System.currentTimeMillis();
+        if (checkingStarters || Math.abs(now - lastStartersTry) < RETRY || Math.abs(now - prefs().getLong(KEY_STARTERS_CHECKED, 0)) < STARTERS_INTERVAL) {
+            return;
+        }
+        checkingStarters = true;
+        lastStartersTry = now;
+        new Thread(() -> {
+            String found = null;
+            try {
+                found = load(STARTERS);
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+            final String starters = found;
+            AndroidUtilities.runOnUIThread(() -> {
+                checkingStarters = false;
+                if (starters == null || WaveStarters.parse(starters).isEmpty()) {
+                    return;
+                }
+                final boolean other = !starters.equals(getStarters());
+                prefs().edit().putString(KEY_STARTERS, starters).putLong(KEY_STARTERS_CHECKED, now).apply();
+                if (other) {
+                    changed.run();
+                }
+            });
+        }, "musicStarters").start();
+    }
+
+    private static String load(String url) throws IOException {
+        final HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         try {
             connection.setConnectTimeout(10_000);
             connection.setReadTimeout(15_000);
             connection.setRequestProperty("User-Agent", "Musigram");
-            connection.setRequestProperty("Accept", "application/vnd.github+json");
+            if (API.equals(url)) {
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+            }
             if (connection.getResponseCode() != 200) {
                 throw new IOException("GitHub answered " + connection.getResponseCode());
             }

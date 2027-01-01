@@ -21,6 +21,10 @@ final class WavePicker {
     /** Groups and artists of the latest tracks, the last one first; the chosen ones are added. */
     private final List<Integer> groups;
     private final List<String> artists;
+    /** Channels of the latest tracks, the last one first. */
+    private final List<Long> places;
+    /** What part of the usual wave is of channels that are not of the user. */
+    private final double guests;
     /** Which of the latest tracks were of the seed itself. */
     private final List<Boolean> seedPicks;
     private final HashSet<Integer> taken = new HashSet<>();
@@ -35,13 +39,20 @@ final class WavePicker {
     }
 
     WavePicker(WaveModel model, int mode, Random random, WaveEnergy energies) {
+        this(model, mode, random, energies, 0);
+    }
+
+    /** @param guests what part of the usual wave is of channels that are not of the user, see {@link WaveStarters#share} */
+    WavePicker(WaveModel model, int mode, Random random, WaveEnergy energies, double guests) {
+        this.guests = mode == WaveModel.MODE_USUAL ? guests : 0;
         this.model = model;
         this.weights = model.weights;
         this.mode = mode;
         this.random = random;
-        this.shares = shares(model, mode);
+        this.shares = shares(model, mode, guests);
         this.groups = model.waveGroups(mode);
         this.artists = model.lastArtists();
+        this.places = model.lastPlaces();
         this.seedPicks = model.seedPicks();
         this.energies = energies;
         energy = weights.energyJump > 0 ? new double[model.library.songs.size()] : null;
@@ -61,6 +72,11 @@ final class WavePicker {
     }
 
     static double[] shares(WaveModel model, int mode) {
+        return shares(model, mode, 0);
+    }
+
+    /** @param guests counts only in the usual mode: the rest is shared as always */
+    static double[] shares(WaveModel model, int mode, double guests) {
         final WaveWeights weights = model.weights;
         final double fresh = mode == WaveModel.MODE_UNKNOWN ? 1 : mode == WaveModel.MODE_USUAL ? model.newShare() : 0;
         double forgotten = mode == WaveModel.MODE_UNKNOWN ? 0 : mode == WaveModel.MODE_FAVORITE ? weights.favoriteForgottenShare
@@ -69,6 +85,10 @@ final class WavePicker {
             forgotten = 0;
         }
         final double similar = mode == WaveModel.MODE_UNKNOWN ? weights.similarShare : 0, forwarded = mode == WaveModel.MODE_UNKNOWN ? weights.forwardedShare : 0;
+        if (mode == WaveModel.MODE_USUAL && guests > 0) {
+            final double own = 1 - guests;
+            return new double[]{own * (1 - fresh - forgotten), own * forgotten, own * fresh, guests, 0};
+        }
         return new double[]{1 - fresh - forgotten, forgotten, fresh - similar - forwarded, similar, forwarded};
     }
 
@@ -92,10 +112,12 @@ final class WavePicker {
     /** The track to start with: the one that is liked the most for sure. Null when there is nothing to play. */
     WaveModel.Song first() {
         final boolean unknown = mode == WaveModel.MODE_UNKNOWN;
-        final int[] order = unknown ? new int[]{WaveModel.NEW, WaveModel.SIMILAR, WaveModel.FORWARDED, WaveModel.FAMILIAR, WaveModel.FORGOTTEN} : new int[]{WaveModel.FAMILIAR, WaveModel.FORGOTTEN, WaveModel.NEW};
+        final int[] order = unknown ? new int[]{WaveModel.NEW, WaveModel.SIMILAR, WaveModel.FORWARDED, WaveModel.FAMILIAR, WaveModel.FORGOTTEN}
+            : guests > 0 ? new int[]{WaveModel.FAMILIAR, WaveModel.FORGOTTEN, WaveModel.SIMILAR, WaveModel.FORWARDED, WaveModel.NEW}
+            : new int[]{WaveModel.FAMILIAR, WaveModel.FORGOTTEN, WaveModel.NEW};
         for (int gap : weights.artistGaps) {
             for (int group : order) {
-                final int[] found = best(group, gap, 1, !unknown && group != WaveModel.NEW, ANY);
+                final int[] found = best(group, gap, 1, !unknown && (group == WaveModel.FAMILIAR || group == WaveModel.FORGOTTEN), ANY);
                 if (found.length > 0) {
                     return take(found[0]);
                 }
@@ -148,7 +170,7 @@ final class WavePicker {
         for (int gap : gaps) {
             final int[][] found = new int[shares.length][];
             for (int group = 0; group < found.length; group++) {
-                found[group] = best(group, gap, weights.best, false, sides);
+                found[group] = best(group, gap, sides, false);
             }
             final int group = lagging(found);
             if (group >= 0) {
@@ -163,7 +185,26 @@ final class WavePicker {
      * a jump of the energy costs a part of the score. A song that is not measured stays: it comes nearly as often as if nothing was.
      */
     private int even(int chosen, int group, int gap, int sides) {
-        return energy == null || Double.isNaN(before) || Double.isNaN(energy[chosen]) ? chosen : choose(best(group, gap, weights.best, false, sides, true), true);
+        return energy == null || Double.isNaN(before) || Double.isNaN(energy[chosen]) ? chosen : choose(best(group, gap, sides, true), true);
+    }
+
+    /** Guests come from all of their channels in turn: otherwise one that posts a lot would be the only one a newcomer hears. */
+    private int[] best(int group, int gap, int sides, boolean even) {
+        apart = guests > 0 && (group == WaveModel.SIMILAR || group == WaveModel.FORWARDED);
+        int[] result = best(group, gap, weights.best, false, sides, even);
+        if (apart && result.length == 0) {
+            apart = false;
+            result = best(group, gap, weights.best, false, sides, even);
+        }
+        apart = false;
+        return result;
+    }
+
+    /** Songs of the channels of the latest tracks are passed by now. */
+    private boolean apart;
+
+    private boolean isPlaceNear(WaveModel.Song song) {
+        return song.places.length > 0 && places.subList(0, Math.min(WaveStarters.APART, places.size())).contains(song.places[0]);
     }
 
     /** With the loss for the energy. */
@@ -184,6 +225,14 @@ final class WavePicker {
         }
         standIn(found, share, count, WaveModel.FAMILIAR, WaveModel.FORGOTTEN);
         standIn(found, share, count, WaveModel.SIMILAR, WaveModel.FORWARDED);
+        if (guests > 0 && found[WaveModel.FAMILIAR].length + found[WaveModel.FORGOTTEN].length == 0) {
+            // own songs that have not played yet stand for all the own ones: the guests do not take more than their part
+            for (int group : new int[]{WaveModel.FAMILIAR, WaveModel.FORGOTTEN}) {
+                share[WaveModel.NEW] += share[group];
+                count[WaveModel.NEW] += count[group];
+                share[group] = count[group] = 0;
+            }
+        }
         final boolean afterNew = weights.newApart && mode == WaveModel.MODE_USUAL && size > 0 && groups.get(0) == WaveModel.NEW
             && found[WaveModel.FAMILIAR].length + found[WaveModel.FORGOTTEN].length > 0;
         int result = -1;
@@ -225,7 +274,7 @@ final class WavePicker {
         int size = 0;
         for (int song = 0; song < songs.size(); song++) {
             if (model.group(song) != group || model.isBanned(song) || even && Double.isNaN(energy[song]) || size == limit && !isBetter(song, result[size - 1], byTaste, even)
-                || taken.contains(song) || near.contains(songs.get(song).artist) || sides != ANY && (model.side(song) & sides) == 0) {
+                || taken.contains(song) || near.contains(songs.get(song).artist) || apart && isPlaceNear(songs.get(song)) || sides != ANY && (model.side(song) & sides) == 0) {
                 continue;
             }
             int at = size < limit ? size++ : size - 1;
@@ -271,6 +320,7 @@ final class WavePicker {
         before = energies.of(song.key);
         groups.add(0, model.group(index));
         artists.add(0, song.artist == null ? "" : song.artist);
+        places.add(0, song.places.length == 0 ? 0 : song.places[0]);
         if (model.hasSeed()) {
             seedPicks.add(0, model.side(index) == WaveModel.OWN);
         }

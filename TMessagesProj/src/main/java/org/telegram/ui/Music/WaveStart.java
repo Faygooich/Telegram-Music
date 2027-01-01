@@ -18,13 +18,18 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 
 import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
+
+import java.util.ArrayList;
+import java.util.Collection;
 
 /**
  * Musigram: the page of the wave before the music: the name of the mode and the play button that floats in the sea. When the
@@ -54,6 +59,21 @@ class WaveStart extends FrameLayout {
     private ValueAnimator pressing;
     private boolean waiting;
 
+    /* the choice of genres */
+
+    /** With the genres the water is lower and the button smaller: they need the place. */
+    private static final float PICK_SURFACE = 0.78f;
+    private static final int PICK_RADIUS = 58, PICK_MIN_RADIUS = 36, SKIP = 44;
+    private final ScrollView scroll;
+    private final GenreChips genres;
+    private final TextView skip;
+    /** From 0, the usual page, to 1, the genres. */
+    private float pick;
+    /** From 0 to 1: how much of the button is seen, a dim one has nothing to start with. */
+    private float ready = 1;
+    private ValueAnimator readying;
+    private boolean needsGenre;
+
     WaveStart(Context context, WaveView sea, Runnable onPlay) {
         super(context);
         this.sea = sea;
@@ -81,6 +101,73 @@ class WaveStart extends FrameLayout {
         };
         button.setOnClickListener(v -> onPlay.run());
         addView(button, LayoutHelper.createFrame(RADIUS * 2, RADIUS * 2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
+        genres = new GenreChips(context, this::updateReady);
+        scroll = new ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(dp(28));
+        scroll.addView(genres, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        scroll.setVisibility(GONE);
+        addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP, 12, 0, 12, 0));
+        skip = MusicUi.label(context, 15, true);
+        skip.setGravity(Gravity.CENTER);
+        skip.setPadding(dp(22), 0, dp(22), 0);
+        skip.setVisibility(GONE);
+        addView(skip, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, SKIP, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+    }
+
+    /**
+     * @param chosen genres that are on
+     * @param needed the button does nothing until there is a genre
+     * @param skipText what the small button under the large one says
+     */
+    void setGenres(Collection<String> chosen, boolean needed, String skipText, Runnable onSkip) {
+        genres.setGenres(chosen);
+        scroll.scrollTo(0, 0);
+        needsGenre = needed;
+        skip.setText(skipText);
+        skip.setOnClickListener(v -> onSkip.run());
+        updateReady();
+    }
+
+    /** The genres are not asked for any more. */
+    void endGenres() {
+        needsGenre = false;
+        updateReady();
+    }
+
+    ArrayList<String> getGenres() {
+        return genres.getGenres();
+    }
+
+    private void updateReady() {
+        final float end = needsGenre && genres.getGenres().isEmpty() ? 0 : 1;
+        if (readying != null) {
+            readying.cancel();
+        }
+        readying = ValueAnimator.ofFloat(ready, end);
+        readying.addUpdateListener(animation -> {
+            ready = (float) animation.getAnimatedValue();
+            invalidate();
+        });
+        readying.setDuration(220);
+        readying.start();
+    }
+
+    /** @param pick from 0, the usual page, to 1, the genres */
+    void setPick(float pick) {
+        this.pick = pick;
+        showPick();
+    }
+
+    private void showPick() {
+        final float shown = pick * (1 - part(time, 0, 0.22f));
+        for (View view : new View[]{scroll, skip}) {
+            view.setVisibility(shown > 0 ? VISIBLE : GONE);
+            view.setAlpha(shown);
+        }
     }
 
     private Drawable icon(int res) {
@@ -93,24 +180,48 @@ class WaveStart extends FrameLayout {
         fill.setColor(colors.button);
         play.setColorFilter(new PorterDuffColorFilter(colors.play, PorterDuff.Mode.SRC_IN));
         pause.setColorFilter(new PorterDuffColorFilter(colors.play, PorterDuff.Mode.SRC_IN));
+        genres.setColors(colors);
+        skip.setTextColor(colors.pale);
+        skip.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(SKIP / 2f), 0, colors.ripple));
         invalidate();
     }
 
-    /** @param top, bottom of the space between the header and the modes */
-    void setSpace(int top, int bottom) {
+    /**
+     * @param top, bottom of the space between the header and the modes
+     * @param pickBottom of the space for the genres: there are no modes under them
+     * @param picking the page goes to the genres or is there
+     */
+    void setSpace(int width, int top, int bottom, int pickBottom, boolean picking) {
         final float surface = top + (bottom - top) * 0.56f;
         final float names = top + dp(NAMES_TOP + NAMES);
         // the highest water still leaves the button under the name
-        radius = Math.max(dp(MIN_RADIUS), Math.min(dp(RADIUS), (surface - names - dp(64)) / (1 + ABOVE)));
-        sea.setSurface(surface);
+        final float usual = Math.max(dp(MIN_RADIUS), Math.min(dp(RADIUS), (surface - names - dp(64)) / (1 + ABOVE)));
+        final float pickSurface = top + (pickBottom - top) * PICK_SURFACE;
+        final float small = Math.max(dp(PICK_MIN_RADIUS), Math.min(dp(PICK_RADIUS), (pickBottom - top) * 0.1f));
+        radius = lerp(usual, small, pick);
+        sea.setSurface(picking ? pickSurface : surface);
         this.names.setTranslationY(top + dp(NAMES_TOP));
-        final int side = Math.round(radius * 2);
+        setGenresSpace(width - dp(24), Math.round(names) + dp(14), Math.round(pickSurface - small * (1 + ABOVE)) - dp(HALO + 12));
+        skip.setTranslationY(Math.min(pickBottom - dp(SKIP), pickSurface + small * (1 - ABOVE) + dp(HALO + 12)));
+        final int side = Math.round((picking ? small : usual) * 2);
         final LayoutParams params = (LayoutParams) button.getLayoutParams();
         if (params.width != side) {
             params.width = params.height = side;
             button.post(button::requestLayout);
         }
         invalidate();
+    }
+
+    private void setGenresSpace(int width, int top, int bottom) {
+        final int space = Math.max(0, bottom - top);
+        genres.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        final int height = Math.min(space, genres.getMeasuredHeight());
+        scroll.setTranslationY(top + (space - height) * 0.35f);
+        final LayoutParams params = (LayoutParams) scroll.getLayoutParams();
+        if (params.height != height) {
+            params.height = height;
+            scroll.post(scroll::requestLayout);
+        }
     }
 
     /** The place of the button in the player. */
@@ -175,6 +286,7 @@ class WaveStart extends FrameLayout {
         names.setAlpha(1 - gone);
         names.setScaleX(1 - 0.04f * gone);
         names.setScaleY(1 - 0.04f * gone);
+        showPick();
 
         final float flow = smooth(part(time, 0.06f, 0.84f));
         // the wave comes up, takes the button along and goes down: the player is what it leaves
@@ -206,7 +318,7 @@ class WaveStart extends FrameLayout {
         final float pulse = waiting && sea.isMoving() ? 0.5f + 0.5f * (float) Math.sin(SystemClock.elapsedRealtime() / 180f) : 0;
         final float ring = r + dpf2(HALO) * (1 - move) * (1 + 0.5f * pulse);
         // in its own layer: the water is drawn only over the button, and its edge stays smooth
-        final int layer = canvas.saveLayer(x - ring - 1, y - ring - 1, x + ring + 1, y + ring + 1, null);
+        final int layer = canvas.saveLayerAlpha(x - ring - 1, y - ring - 1, x + ring + 1, y + ring + 1, Math.round(255 * lerp(0.4f, 1, ready)));
         halo.setColor(fill.getColor());
         halo.setAlpha((int) (0x29 * (1 - move)));
         canvas.drawCircle(x, y, ring, halo);

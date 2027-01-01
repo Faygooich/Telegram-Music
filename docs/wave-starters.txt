@@ -1,0 +1,20 @@
+# Channels the wave starts from for those who have little music of their own, by genre.
+# The app takes this file from GitHub once a week: a channel that is gone can be replaced without a new version.
+# A line is a genre of WaveStarters and names of public channels, the best first.
+pop: musicacosmo coolmusicbest pesni_vk_treky topmusicauto
+rock: rok_muzyka RocknRollZone rock_albums
+metal: rock_albums heart_c0re metallos
+punk: AllNewPunk postpankm heart_c0re
+rap: hip_hop_classic houseofrealrapandrnb tMusicRap
+electronic: fresh_electronic_music Ele_music breakbeatmusic secretmusicbox
+house: deephouse_musik_sound minimal_techno_deep labutenmusic techtroit
+dnb: Drum_and_Bass_music UNDERGROUNDSOUND breakbeatmusic
+phonk: nephonk pb_brazil phonkline
+kpop: newkpopmusic
+jazz: jazzclub ShadesOfGoodTaste JazzBluesSoulFunk Nujazzz
+classical: classmus chiline
+medieval: medievalmusic celtic_music nordic_music
+chill: lofi_hiphop musicbuddhabar musicforelax chillhop
+ost: deltaruneost omorimusic touhou_ost SuperProSound undertaleostbytobyfox doujinmusic_tg personaost mysoundtrackset animeostsoundtrack bandas_sonorasBSO
+retro: eurodiscoteka Music80l90l2000l2010 muzicussr
+latin: bachatamusic SalsaSong KizombaSong

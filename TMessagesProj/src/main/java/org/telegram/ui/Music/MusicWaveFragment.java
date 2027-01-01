@@ -30,6 +30,7 @@ import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
 import org.telegram.messenger.MusicJournal;
+import org.telegram.messenger.MusicSimilar;
 import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -92,6 +93,15 @@ public class MusicWaveFragment extends MusicFragment {
     private float time;
     private boolean playerShown;
     private ValueAnimator transition;
+    /** The user chooses genres in the place of the modes, see {@link #pickGenres}. */
+    private boolean picking;
+    /** The wave asked for them: it has too little own music to start with. */
+    private boolean pickAsked;
+    /** From 0, the usual page, to 1, the genres. */
+    private float pick;
+    private ValueAnimator pickAnimator;
+    /** Milliseconds from the modes to the genres and back. */
+    private static final int TO_GENRES = 420;
     /** The page is not seen yet: it opens as it has to be. */
     private boolean opening;
 
@@ -162,10 +172,10 @@ public class MusicWaveFragment extends MusicFragment {
         page.setClipChildren(false);
         page.setClipToPadding(false);
         root.addView(page, root.indexOfChild(header), MusicUi.fill());
-        start = new WaveStart(context, sea, this::startWave);
+        start = new WaveStart(context, sea, this::onStartButton);
         root.addView(start, root.indexOfChild(header), MusicUi.fill());
-        time = 0;
-        playerShown = false;
+        time = pick = 0;
+        playerShown = picking = false;
         // whatever moves the player moves the ends of the transition too
         page.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> setTime(time));
 
@@ -413,7 +423,8 @@ public class MusicWaveFragment extends MusicFragment {
             return;
         }
         final int top = page.getPaddingTop(), bottom = page.getHeight() - page.getPaddingBottom() - dp(4) - modes.getHeight();
-        start.setSpace(top, bottom);
+        start.setPick(pick);
+        start.setSpace(page.getWidth(), top, bottom, bottom + modes.getHeight(), picking);
         final int playX = xOf(play) + play.getWidth() / 2;
         start.setEnd(playX, yOf(play) + play.getHeight() / 2f, play.getWidth() / 2f);
         start.setTime(time);
@@ -423,7 +434,8 @@ public class MusicWaveFragment extends MusicFragment {
         final float sunk = WaveStart.smooth(WaveStart.part(time, 0, 0.26f)), back = ease(time, 0.5f, 0.86f);
         final boolean below = time < 0.38f;
         modes.setTranslationY(below ? bottom - modes.getTop() + dp(36) * sunk : -dp(18) * (1 - back));
-        modes.setAlpha(below ? 1 - sunk : back);
+        modes.setAlpha((below ? 1 - sunk : back) * (1 - pick));
+        modes.setVisibility(pick == 1 ? View.INVISIBLE : View.VISIBLE);
 
         if (!wordsShown) {
             rise(stage, ease(time, 0.36f, 0.86f), WaveStart.part(time, 0.36f, 0.46f), 130, 0.6f);
@@ -487,10 +499,96 @@ public class MusicWaveFragment extends MusicFragment {
         return y;
     }
 
+    /* genres */
+
+    /** @param asked by the wave, not by the user */
+    private void pickGenres(boolean asked) {
+        if (page == null || picking) {
+            return;
+        }
+        if (wordsShown) {
+            toggleWords();
+            stage.animate().cancel(); // the cover goes away together with the player
+        }
+        final ArrayList<String> chosen = wave().getGenres();
+        pickAsked = asked;
+        start.setGenres(chosen == null ? new ArrayList<>() : chosen, asked, getString(asked ? R.string.MusigramWaveGenresSkip : R.string.MusigramWaveGenresCancel), () -> {
+            endPick();
+            if (asked) { // plays what there is and does not ask again
+                wave().setGenres(new ArrayList<>());
+                startWave();
+            }
+        });
+        setPicking(true);
+    }
+
+    private void endPick() {
+        if (picking) {
+            start.endGenres();
+            setPicking(false);
+        }
+    }
+
+    /** The button of the start page. */
+    private void onStartButton() {
+        if (!picking) {
+            startWave();
+            return;
+        }
+        final ArrayList<String> genres = start.getGenres();
+        if (pickAsked && genres.isEmpty()) {
+            actions.say(R.raw.error, getString(R.string.MusigramWaveGenresNone));
+            return;
+        }
+        endPick();
+        wave().setGenres(genres);
+        if (playing() == null) {
+            startWave();
+        } else if (!MusicUi.isRunning()) {
+            MusicController.togglePlayback();
+        }
+    }
+
+    private void setPicking(boolean value) {
+        picking = value;
+        if (pickAnimator != null) {
+            pickAnimator.cancel();
+        }
+        final float end = value ? 1 : 0;
+        if (resumed && SharedConfig.animationsEnabled()) {
+            pickAnimator = ValueAnimator.ofFloat(pick, end);
+            pickAnimator.addUpdateListener(animation -> {
+                pick = (float) animation.getAnimatedValue();
+                if (page != null) {
+                    setTime(time);
+                }
+            });
+            pickAnimator.setDuration(TO_GENRES);
+            pickAnimator.setInterpolator(CubicBezierInterpolator.EASE_BOTH);
+            pickAnimator.start();
+        } else {
+            pick = end;
+            setTime(time);
+        }
+        updatePlayer();
+    }
+
+    @Override
+    public boolean onBackPressed(boolean invoked) {
+        if (picking) {
+            if (invoked) {
+                endPick(); // the wave will ask the next time
+            }
+            return false;
+        }
+        return super.onBackPressed(invoked);
+    }
+
     private void showTune() {
         final MusicWave wave = wave();
         final boolean uncounted = wave.isUncounted();
         ItemOptions.makeOptions(navigation(), tune).setDrawScrim(false)
+            .addIf(!picking, R.drawable.musigram_note, getString(R.string.MusigramWaveGenres), () -> pickGenres(false))
             .add(R.drawable.musigram_shuffle, getString(R.string.MusigramWaveShake), () -> {
                 wave.shake();
                 sea.stir();
@@ -534,7 +632,7 @@ public class MusicWaveFragment extends MusicFragment {
             case MusicWave.SEED:
                 return seed == null ? null : formatString(R.string.MusigramWaveFrom, seed.name);
             case MusicWave.SIMILAR:
-                return formatString(R.string.MusigramWaveSimilar, MusicUi.peerName(track.currentAccount, track.getDialogId()));
+                return formatString(MusicSimilar.isStarter(track) ? R.string.MusigramWaveStarter : R.string.MusigramWaveSimilar, MusicUi.peerName(track.currentAccount, track.getDialogId()));
             case MusicWave.FORWARDED:
                 return formatString(R.string.MusigramWaveForwarded, MusicUi.peerName(track.currentAccount, track.getDialogId()));
             case MusicWave.FRESH_POST:
@@ -557,7 +655,7 @@ public class MusicWaveFragment extends MusicFragment {
     }
 
     private void startWave() {
-        wave().toggle(() -> actions.say(R.raw.error, getString(wave().isOffline() ? R.string.MusigramWaveOffline : R.string.MusigramWaveNothing)));
+        wave().toggle(() -> actions.say(R.raw.error, getString(wave().isOffline() ? R.string.MusigramWaveOffline : R.string.MusigramWaveNothing)), () -> pickGenres(true));
     }
 
     /** Keeps the cover square, in the middle and not too large. */
@@ -657,7 +755,11 @@ public class MusicWaveFragment extends MusicFragment {
             dockHeight = dock;
             updateInsets(); // the small player has come or gone
         }
-        showPlayer(playing);
+        if (picking && pickAsked && playing) {
+            endPick(); // the wave was started from another place
+            return; // the end of the choice has updated all
+        }
+        showPlayer(playing && !picking);
         updateSea();
         updateWhy(track);
         play.setImageResource(running ? R.drawable.musigram_pause : R.drawable.musigram_play);
@@ -674,8 +776,12 @@ public class MusicWaveFragment extends MusicFragment {
             }
         }
         modes.select(selected);
-        sea.setWeather(Math.max(0, selected), wave.isStarting());
-        start.setMode(nameOf(mode), getString(wave.isStarting() ? R.string.MusigramWaveStarting : ABOUT[Math.max(0, selected)]), wave.isStarting());
+        sea.setWeather(picking ? 0 : Math.max(0, selected), wave.isStarting());
+        if (picking) {
+            start.setMode(getString(R.string.MusigramWaveGenresTitle), getString(R.string.MusigramWaveGenresAbout), false);
+        } else {
+            start.setMode(nameOf(mode), getString(wave.isStarting() ? R.string.MusigramWaveStarting : ABOUT[Math.max(0, selected)]), wave.isStarting());
+        }
         if (playing) {
             seek.update(track);
         }
@@ -797,6 +903,9 @@ public class MusicWaveFragment extends MusicFragment {
         if (transition != null) {
             transition.end();
         }
+        if (pickAnimator != null) {
+            pickAnimator.end();
+        }
     }
 
     @Override
@@ -805,6 +914,10 @@ public class MusicWaveFragment extends MusicFragment {
         if (transition != null) {
             transition.cancel();
         }
+        if (pickAnimator != null) {
+            pickAnimator.cancel();
+        }
+        picking = false;
         start = null;
         coverScale = 1f;
         extras = null;

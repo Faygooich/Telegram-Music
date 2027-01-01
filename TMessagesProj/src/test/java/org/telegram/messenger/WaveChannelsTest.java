@@ -92,6 +92,63 @@ public class WaveChannelsTest {
         assertEquals(Collections.singletonMap(1L, NOW + (month + 2) * MINUTE), newRests());
     }
 
+    /* channels of the chosen genres */
+
+    @Test
+    public void startersAreAskedFirst() {
+        final WaveChannels plan = new WaveChannels(WEIGHTS);
+        assertFalse(plan.isStarting(NONE, NOW));
+        assertTrue(plan.setStarters(Arrays.asList("first", "gone", "second")));
+        assertFalse(plan.setStarters(Arrays.asList("first", "gone", "second")));
+        assertTrue(plan.isStarting(NONE, NOW));
+        assertFalse(plan.isDue(NOW)); // it is not known yet what to look for similar ones from
+        assertEquals("first", plan.next(NONE, NOW).name);
+        plan.onNamed("first", -1L);
+        assertRequest(plan.next(NONE, NOW), false, -1); // the tracks at once
+        assertTrue(plan.isStarting(NONE, NOW));
+        plan.onTracks(-1, 5, NOW);
+        assertFalse(plan.isStarting(NONE, NOW));
+        assertEquals("gone", plan.next(NONE, NOW).name);
+        plan.onNamed("gone", null);
+        assertEquals("second", plan.next(NONE, NOW).name);
+        plan.onNamed("second", -2L);
+        plan.onTracks(-2, 0, NOW); // no music there
+        assertEquals(Arrays.asList(-1L, -2L), plan.starterIds());
+        assertTrue(plan.isDue(NOW));
+        assertEquals(Arrays.asList(-7L, -1L), plan.withStarters(Collections.singletonList(-7L)));
+        assertEquals(Collections.singletonList(-1L), plan.withStarters(new ArrayList<>()));
+    }
+
+    @Test
+    public void nothingToWaitFor() {
+        final WaveChannels plan = new WaveChannels(WEIGHTS);
+        plan.setStarters(Arrays.asList("first", "second"));
+        plan.onNamed("first", null);
+        plan.onNamed("second", -2L);
+        assertTrue(plan.isStarting(NONE, NOW));
+        assertFalse(plan.isStarting(Collections.singleton(-2L), NOW)); // the user has taken it out of the wave
+        plan.onTracks(-2, 0, NOW);
+        assertFalse(plan.isStarting(NONE, NOW));
+    }
+
+    @Test
+    public void otherGenresKeepWhatIsKnown() {
+        final WaveChannels plan = new WaveChannels(WEIGHTS);
+        plan.setStarters(Arrays.asList("first", "second"));
+        plan.onNamed("first", -1L);
+        plan.onNamed("second", -2L);
+        plan.onTracks(-1, 5, NOW);
+        plan.onTracks(-2, 5, NOW);
+        plan.setStarters(Arrays.asList("third", "second"));
+        assertEquals(Collections.singletonList(-2L), plan.starterIds());
+        assertEquals("third", plan.next(NONE, NOW).name);
+        assertEquals(Collections.singletonList(-1L), plan.forgetLost());
+        plan.onNamed("first", -1L); // a late answer
+        assertEquals(Collections.singletonList(-2L), plan.starterIds());
+        plan.setStarters(new ArrayList<>());
+        assertEquals(Collections.singletonList(-2L), plan.forgetLost());
+    }
+
     /* what to ask for */
 
     @Test

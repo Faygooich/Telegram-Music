@@ -81,6 +81,41 @@ public final class MusicSimilar {
         return MessagesController.getInstance(account);
     }
 
+    /* channels of the chosen genres */
+
+    /** To be called when the genres or the list of their channels have changed, and after the file is read. */
+    void applyGenres() {
+        if (!ready) {
+            return;
+        }
+        final ArrayList<String> genres = MusicWave.getInstance(account).getGenres();
+        final ArrayList<String> names = genres == null ? new ArrayList<>() : WaveStarters.channels(genres, MusicUpdate.getStarters());
+        if (plan.setStarters(names)) {
+            saveState();
+            tell(); // some are gone at once
+        }
+        if (!names.isEmpty()) {
+            MusicUpdate.checkStarters(this::applyGenres);
+        }
+    }
+
+    /** The first tracks of the chosen genres are on their way. */
+    boolean isStarting() {
+        return ready ? plan.isStarting(banned(), System.currentTimeMillis()) : started;
+    }
+
+    /** The user has asked for this channel by its genre. */
+    public static boolean isStarter(MessageObject track) {
+        return track != null && getInstance(track.currentAccount).plan.starters.containsValue(track.getDialogId());
+    }
+
+    /** Somebody waits for the very first tracks: two requests bring them. */
+    private static final long START_DELAY = 500;
+
+    private long delay() {
+        return plan.isStarting(banned(), System.currentTimeMillis()) ? START_DELAY : WaveWeights.CURRENT.similarDelay;
+    }
+
     /* what there is */
 
     /** Of the channels of {@link #getTracks}, those that posts were forwarded from. */
@@ -187,7 +222,8 @@ public final class MusicSimilar {
         return ready && music().hasLoaded() && plan.isDue(System.currentTimeMillis());
     }
 
-    void start(ArrayList<Long> seeds) {
+    void start(ArrayList<Long> own) {
+        final ArrayList<Long> seeds = plan.withStarters(own);
         if (isDue() && !seeds.isEmpty()) {
             plan.start(seeds, System.currentTimeMillis());
             saveState();
@@ -280,7 +316,7 @@ public final class MusicSimilar {
             later(plan.pausedUntil - now + 1000);
             return;
         }
-        final long wait = answered + WaveWeights.CURRENT.similarDelay - SystemClock.elapsedRealtime();
+        final long wait = answered + delay() - SystemClock.elapsedRealtime();
         if (wait > 0) {
             later(wait);
             return;
@@ -288,6 +324,8 @@ public final class MusicSimilar {
         final WaveChannels.Request request = plan.next(banned(), now);
         if (request == null) {
             finish();
+        } else if (request.name != null) {
+            askName(request.name);
         } else if (request.similar) {
             askSimilar(request.channel);
         } else {
@@ -347,12 +385,35 @@ public final class MusicSimilar {
                 return;
             }
             answer.run(response);
-            later(WaveWeights.CURRENT.similarDelay);
+            later(delay());
         }), ConnectionsManager.RequestFlagDoNotWaitFloodWait);
     }
 
+    private void askName(String name) {
+        final TLRPC.TL_contacts_resolveUsername req = new TLRPC.TL_contacts_resolveUsername();
+        req.username = name;
+        send(req, response -> {
+            Long channel = null;
+            if (response instanceof TLRPC.TL_contacts_resolvedPeer) {
+                final TLRPC.TL_contacts_resolvedPeer res = (TLRPC.TL_contacts_resolvedPeer) response;
+                final long id = MessageObject.getPeerId(res.peer);
+                for (TLRPC.Chat chat : res.chats) {
+                    if (-chat.id == id && ChatObject.isChannelAndNotMegaGroup(chat)) {
+                        channel = id;
+                        chats.put(id, chat);
+                    }
+                }
+            }
+            plan.onNamed(name, channel);
+            saveState();
+            if (channel != null) {
+                saveChannel(channel);
+            }
+        });
+    }
+
     private void askSimilar(long seed) {
-        final TLRPC.Chat chat = messages().getChat(-seed);
+        final TLRPC.Chat chat = chatOf(seed);
         if (!ChatObject.isChannel(chat)) {
             plan.onSimilar(seed, null, System.currentTimeMillis());
             saveState();
@@ -510,7 +571,8 @@ public final class MusicSimilar {
                         rests = loaded;
                         songs = null;
                         ready = true;
-                        if (!tracks.isEmpty()) {
+                        applyGenres();
+                        if (!tracks.isEmpty() || MusicWave.getInstance(account).isStarting()) {
                             tell();
                         }
                     });
@@ -550,6 +612,12 @@ public final class MusicSimilar {
                 if (plan.channels.containsKey(cursor.getLong(0))) {
                     plan.forwarded.add(cursor.getLong(0));
                 }
+            }
+        }
+        try (Cursor cursor = database.rawQuery("SELECT name, id FROM starters ORDER BY place", null)) {
+            while (cursor.moveToNext()) {
+                final long id = cursor.getLong(1);
+                plan.starters.put(cursor.getString(0), id < 0 && !plan.channels.containsKey(id) ? 0 : id);
             }
         }
         try (Cursor cursor = database.rawQuery("SELECT id, place, asked, similar FROM seeds ORDER BY place", null)) {
@@ -607,6 +675,14 @@ public final class MusicSimilar {
         state.put("paused", plan.pausedUntil);
         state.put("forwarded", plan.forwardedStarted);
         final ArrayList<Long> forwarded = new ArrayList<>(plan.forwarded);
+        final ArrayList<ContentValues> starters = new ArrayList<>();
+        for (Map.Entry<String, Long> starter : plan.starters.entrySet()) {
+            final ContentValues row = new ContentValues();
+            row.put("name", starter.getKey());
+            row.put("place", starters.size());
+            row.put("id", starter.getValue());
+            starters.add(row);
+        }
         final ArrayList<ContentValues> rows = new ArrayList<>();
         for (Map.Entry<Long, Long> seed : plan.seeds.entrySet()) {
             rows.add(seedRow(seed.getKey(), rows.size(), seed.getValue()));
@@ -621,6 +697,10 @@ public final class MusicSimilar {
             database.delete("seeds", null, null);
             for (ContentValues row : rows) {
                 database.insertOrThrow("seeds", null, row);
+            }
+            database.delete("starters", null, null);
+            for (ContentValues row : starters) {
+                database.insertOrThrow("starters", null, row);
             }
             database.delete("forwards", null, null);
             for (int i = 0; i < forwarded.size(); i++) {

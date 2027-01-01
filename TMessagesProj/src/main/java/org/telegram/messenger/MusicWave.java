@@ -170,9 +170,97 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
 
     /** There are other tracks of similar channels. */
     void onSimilarChanged() {
-        if (isPlaying() && getMode() == UNKNOWN) {
+        if (waiting) {
+            stopWaiting(false);
+        } else if (isPlaying() && usesGuests()) {
             signal(false, true);
         }
+    }
+
+    /* genres, for those who have little music */
+
+    /** The wave does not wait for the first tracks of the genres longer, milliseconds. */
+    private static final int START_WAIT = 20_000;
+    /** Own songs the wave may play, -1 when they were not counted yet. */
+    private volatile int ownSongs = -1;
+    /** The wave starts as soon as there are tracks of the genres. */
+    private boolean waiting;
+    /** It has waited long enough, and plays what there is. */
+    private boolean waited;
+    /** What was played when the wave was asked to start. */
+    private int startToken;
+    private Runnable onGenres;
+
+    private final Runnable onWaited = () -> stopWaiting(true);
+
+    /** Null when the user was not asked, empty when the user has chosen nothing. */
+    public ArrayList<String> getGenres() {
+        return WaveStarters.load(prefs().getString("wave_genres", null));
+    }
+
+    public void setGenres(ArrayList<String> genres) {
+        prefs().edit().putString("wave_genres", WaveStarters.save(genres)).apply();
+        final MusicSimilar similar = MusicSimilar.getInstance(account);
+        similar.applyGenres();
+        if (usesGuests()) {
+            similar.step();
+        }
+    }
+
+    private boolean hasGenres() {
+        final ArrayList<String> genres = getGenres();
+        return genres != null && !genres.isEmpty();
+    }
+
+    /** Music of channels that are not of the user plays now: always the unknown one, and the usual one while there is little own music. */
+    private boolean usesGuests() {
+        return getMode() == UNKNOWN || getMode() == USUAL && ownSongs < WaveStarters.ENOUGH && hasGenres();
+    }
+
+    private void stopWaiting(boolean late) {
+        AndroidUtilities.cancelRunOnUIThread(onWaited);
+        if (!waiting) {
+            return;
+        }
+        waiting = false;
+        waited |= late;
+        if (!starting) {
+            return;
+        }
+        if (startToken == MusicController.queueToken) {
+            signal(true, false);
+        } else { // something else was started meanwhile
+            starting = false;
+            onNothing = onGenres = null;
+            notifyChanged();
+        }
+    }
+
+    /** There is too little own music to start with. @return whether the start is put off: the genres are asked for, or their tracks are waited for */
+    private boolean putOff(Signal signal) {
+        if (signal.seed != null || signal.offline || signal.mode != USUAL && signal.mode != UNKNOWN || ownSongs >= WaveStarters.ASK_UNDER) {
+            return false;
+        }
+        if (getGenres() == null) {
+            if (onGenres == null || MusicController.getInstance(account).isFirstLaunch()) {
+                return false;
+            }
+            final Runnable ask = onGenres;
+            starting = false;
+            onNothing = onGenres = null;
+            notifyChanged();
+            ask.run();
+            return true;
+        }
+        final MusicSimilar similar = MusicSimilar.getInstance(account);
+        if (waited || !hasGenres() || !similar.isStarting()) {
+            return false;
+        }
+        waiting = true;
+        AndroidUtilities.cancelRunOnUIThread(onWaited);
+        AndroidUtilities.runOnUIThread(onWaited, START_WAIT);
+        similar.step();
+        return true;
     }
 
     /** The network comes and goes for a moment. */
@@ -257,8 +345,13 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
 
     private Runnable onNothing;
 
-    /** Starts the wave, or pauses and resumes it. @param nothing runs when there is no song to play */
-    public void toggle(Runnable nothing) {
+    /**
+     * Starts the wave, or pauses and resumes it.
+     *
+     * @param nothing runs when there is no song to play
+     * @param genres runs instead of the start when there is little own music and the genres were not asked for: see {@link #setGenres}
+     */
+    public void toggle(Runnable nothing, Runnable genres) {
         if (isPlaying()) {
             MusicController.togglePlayback();
             return;
@@ -267,6 +360,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             return;
         }
         onNothing = nothing;
+        onGenres = genres;
+        startToken = MusicController.queueToken;
+        waited = false;
         starting = true;
         signal(true, false);
         notifyChanged();
@@ -379,8 +475,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     }
 
     public boolean canStartFromTrack(MessageObject track) {
-        // the music of similar channels plays only in its own mode
-        return track.getDocument() != null && track.getDocument().access_hash != 0 && (getMode() == UNKNOWN || !MusicSimilar.isSimilar(track))
+        // the music of other channels plays only where it may
+        return track.getDocument() != null && track.getDocument().access_hash != 0 && (usesGuests() || !MusicSimilar.isSimilar(track))
             && mayPlay(MusicSong.of(track), MusicSong.of(track).artist(), track.getDialogId());
     }
 
@@ -434,6 +530,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     private void startFrom(Seed from, Runnable nothing) {
         setSeed(from);
         onNothing = nothing;
+        onGenres = null;
         starting = true;
         signal(true, false);
         notifyChanged();
@@ -582,6 +679,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     private static final class Signal {
         int number, generation, mode, queueToken;
         boolean start, keepNext;
+        /** Music of channels that are not of the user may play. */
+        boolean guests;
         /** The wave was just shaken: the first track may be of any energy. */
         boolean shaking;
         /** Only files that are on the phone may play. */
@@ -659,8 +758,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         takeBans(signal);
         final MusicSimilar similar = MusicSimilar.getInstance(account);
         // without the network the wave plays what the user has
-        final ArrayList<MessageObject> ofSimilar = signal.mode == UNKNOWN && !signal.offline ? similar.getTracks() : new ArrayList<>();
-        if (signal.mode == UNKNOWN) {
+        signal.guests = usesGuests();
+        final ArrayList<MessageObject> ofSimilar = signal.guests && !signal.offline ? similar.getTracks() : new ArrayList<>();
+        if (signal.guests) {
             signal.rests = similar.getRests();
             signal.seeds = similar.isDue() ? MusicController.getInstance(account).getPublicChannels() : null;
             signal.needsForwarded = similar.isForwardedDue();
@@ -700,7 +800,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                     if (signal.forwarded != null) {
                         similar.startForwarded(signal.forwarded);
                     }
-                    if (signal.mode == UNKNOWN) {
+                    if (signal.guests) {
                         similar.step();
                     }
                     MusicReserve.getInstance(account).refresh();
@@ -760,6 +860,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         final MediaController player = MediaController.getInstance();
         final ArrayList<MessageObject> tracks = new ArrayList<>();
         if (signal.start) {
+            if (signal.queueToken == MusicController.queueToken && putOff(signal)) {
+                return;
+            }
             starting = false;
             if (signal.queueToken == MusicController.queueToken) { // else something else was started meanwhile
                 if (signal.first != null) {
@@ -782,7 +885,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                 setSeed(null);
             }
             firstTrack = null;
-            onNothing = null;
+            onNothing = onGenres = null;
             notifyChanged();
             return;
         }
@@ -840,6 +943,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         long genres;
         boolean altered;
         boolean liked;
+        /** One of the copies is a song, see {@link WaveJunk}. */
+        boolean music;
     }
 
     /** A post of the library was forwarded from the channel. */
@@ -926,7 +1031,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         likes = new ArrayList<>();
         origins = new ArrayList<>();
         kept = new HashSet<>();
+        junk = new HashSet<>();
         final ArrayList<MusicSong> keys = new ArrayList<>();
+        final HashSet<Long> ofMusic = musicChannels(tracks);
         final WaveGenres.Albums albums = new WaveGenres.Albums();
         final HashMap<MessageObject, Long> genres = new HashMap<>();
         for (ArrayList<MessageObject> list : new ArrayList[]{tracks.ofChats, tracks.ofSimilar}) {
@@ -946,6 +1053,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                 origins.add(new Origin(track.getDialogId(), origin, keyOf(MusicSong.of(track))));
             }
             copy.tracks.add(copy.ofChats++, track);
+            copy.music |= isMusic(track, ofMusic);
             copy.liked |= tracks.liked.contains(track.getDocument().id);
             copy.date = Math.max(copy.date, track.messageOwner.date * 1000L);
             if (!copy.places.contains(track.getDialogId())) {
@@ -968,6 +1076,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             final boolean similar = (copy.similar || copy.tracks.isEmpty()) && copy.forwarded == forwarded;
             if (similar) {
                 copy.similar = true;
+                copy.music |= isMusic(track, ofMusic);
                 copy.tracks.add(copy.ofChats++, track);
                 copy.liked |= tracks.liked.contains(track.getDocument().id);
                 copy.date = Math.max(copy.date, track.messageOwner.date * 1000L);
@@ -996,6 +1105,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             list.add(new WaveModel.Song(key, key.artist(), places, posts, copy.date, copy.similar, copy.altered, copy.forwarded, copy.first, copy.genres));
             if (copy.liked || own) {
                 kept.add(key);
+            } else if (!copy.music) {
+                junk.add(key);
             }
             if (copy.liked) {
                 likes.add(new WaveModel.Event(WaveModel.LIKE, key, key.artist(), channel, 0));
@@ -1011,6 +1122,37 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
 
     /** Songs that are liked or are in a playlist of the user. */
     private HashSet<Object> kept = new HashSet<>();
+    /** What is no music and was not kept by the user. */
+    private HashSet<Object> junk = new HashSet<>();
+
+    /** Channels where a file without tags is a song too. */
+    private static HashSet<Long> musicChannels(Tracks tracks) {
+        final HashMap<Long, int[]> counts = new HashMap<>();
+        for (ArrayList<MessageObject> list : new ArrayList[]{tracks.ofChats, tracks.ofSimilar}) {
+            for (MessageObject track : list) {
+                if (track.messageOwner.post) {
+                    int[] count = counts.get(track.getDialogId());
+                    if (count == null) {
+                        counts.put(track.getDialogId(), count = new int[2]);
+                    }
+                    count[0]++;
+                    count[1] += MusicSong.of(track).artist() == null ? 0 : 1;
+                }
+            }
+        }
+        final HashSet<Long> result = new HashSet<>();
+        for (long channel : counts.keySet()) {
+            if (WaveJunk.isMusic(counts.get(channel)[0], counts.get(channel)[1])) {
+                result.add(channel);
+            }
+        }
+        return result;
+    }
+
+    private static boolean isMusic(MessageObject track, HashSet<Long> ofMusic) {
+        final MusicSong song = MusicSong.of(track);
+        return !WaveJunk.isJunk(song.duration, song.artist() != null, ofMusic.contains(track.getDialogId()));
+    }
 
     private static void takePost(Copies copy, MessageObject track, HashMap<MessageObject, Long> genres, WaveGenres.Albums albums) {
         final TLRPC.Message message = track.messageOwner;
@@ -1076,6 +1218,19 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     private WaveModel.Excluded excludedBy(Signal signal, ArrayList<WaveModel.Event> events) {
         final WaveModel.Excluded excluded = new WaveModel.Excluded();
         excluded.places.addAll(signal.hidden);
+        excluded.songs.addAll(junk);
+        for (WaveModel.Event event : playEvents) {
+            if (event.byHand && !event.uncounted && event.isHeard(WaveWeights.CURRENT)) {
+                excluded.songs.remove(event.song); // the user knows better what music is
+            }
+        }
+        if (signal.seed != null && signal.seed.kind == MusicJournalTable.FROM_PLACE) {
+            for (Object song : junk) {
+                if (copies.get(song).places.contains(signal.seed.place)) {
+                    excluded.songs.remove(song); // and has asked for this very place
+                }
+            }
+        }
         for (MusicJournal.Mark mark : signal.marks) {
             if (mark.isSong()) {
                 final MusicSong key = keyOf(mark.song());
@@ -1100,7 +1255,18 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             signal.first = null;
         }
         final HashMap<Object, MessageObject> playable = new HashMap<>();
+        int own = 0;
         for (WaveModel.Song song : library.songs) {
+            own += song.similar || excluded.songs.contains(song.key) || song.artist != null && excluded.artists.contains(song.artist)
+                || trackOf(song.key, signal.hidden, null) == null ? 0 : 1;
+        }
+        ownSongs = own;
+        final double guests = signal.guests && signal.mode == USUAL ? WaveStarters.share(own) : 0;
+        for (WaveModel.Song song : library.songs) {
+            if (song.similar && guests == 0 && signal.mode != UNKNOWN) {
+                excluded.songs.add(song.key);
+                continue;
+            }
             final MessageObject track = trackOf(song.key, signal.hidden, phone);
             if (track == null) {
                 excluded.songs.add(song.key);
@@ -1118,7 +1284,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             signal.seeds = WaveChannels.seeds(model, signal.seeds, WaveWeights.CURRENT);
         }
         final WaveEnergy energies = energies(playable);
-        final WavePicker picker = new WavePicker(model, signal.mode, new Random(), energies);
+        final WavePicker picker = new WavePicker(model, signal.mode, new Random(), energies, guests);
         for (MusicSong song : signal.played) {
             picker.skip(keyOf(song));
         }
@@ -1666,8 +1832,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     void cleanup() {
         generation++;
         dropContinuation();
-        starting = false;
-        onNothing = null;
+        starting = waiting = false;
+        ownSongs = -1;
+        onNothing = onGenres = null;
         seed = null;
         seedKnown = true; // the saved one is of the account that leaves
         firstTrack = null;

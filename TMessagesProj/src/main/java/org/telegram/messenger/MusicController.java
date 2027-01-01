@@ -256,6 +256,11 @@ public class MusicController extends BaseController implements NotificationCente
         return !loadedOnce || loading;
     }
 
+    /** The music of the account is being found for the first time: how much of it there is, is not known yet. */
+    boolean isFirstLaunch() {
+        return firstLaunch;
+    }
+
     public boolean hasLoaded() {
         return loadedOnce;
     }

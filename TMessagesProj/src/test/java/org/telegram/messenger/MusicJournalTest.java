@@ -253,6 +253,7 @@ public class MusicJournalTest {
         assertEquals(Arrays.asList((Object) 1, 10, 20, 30, 0), rows("SELECT id, user, started, paused, forwarded FROM state").get(0));
         assertEquals(3, number("SELECT (SELECT COUNT(*) FROM seeds) + (SELECT COUNT(*) FROM channels) + (SELECT COUNT(*) FROM tracks)"));
         assertEquals(0, number("SELECT COUNT(*) FROM forwards"));
+        assertEquals(0, number("SELECT COUNT(*) FROM starters"));
         for (String table : MusicSimilarTable.TABLES) {
             database.execute("DROP TABLE " + table);
         }
@@ -260,6 +261,13 @@ public class MusicJournalTest {
             database.execute(statement);
         }
         assertEquals(0, number("SELECT COUNT(forwarded) FROM state"));
+        database.execute("DROP TABLE starters"); // as version 2 was
+        database.execute("INSERT INTO forwards VALUES(-3, 0)");
+        for (String statement : MusicSimilarTable.upgrade(2)) {
+            database.execute(statement);
+        }
+        assertEquals(1, number("SELECT COUNT(*) FROM forwards"));
+        assertEquals(0, number("SELECT COUNT(name) + COUNT(place) + COUNT(id) FROM starters"));
     }
 
     /** The plays of version 3 from before version 4 stay with their own comparison. */
