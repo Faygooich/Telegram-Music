@@ -141,7 +141,7 @@ public class MusicJournalFragment extends MusicFragment {
 
     private MusicListView.Item item(int group, MusicJournal.Entry entry, CharSequence note) {
         final MessageObject track = music().findPlayed(entry);
-        final boolean known = music().findSong(entry.song()) != null;
+        final boolean known = music().findFile(entry) != null;
         final Runnable search = () -> presentFragment(MusicSearchFragment.ofQuery((MusicUi.artist(track) + " " + MusicUi.title(track)).trim()));
         final ArrayList<MessageObject> single = new ArrayList<>();
         single.add(track);

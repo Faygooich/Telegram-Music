@@ -1,0 +1,592 @@
+package org.telegram.messenger;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import android.os.SystemClock;
+import android.text.TextUtils;
+
+import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.SerializedData;
+import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLRPC;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Musigram: tracks of public channels similar to those of the user, for the wave. They are kept apart from the library:
+ * neither its tracks nor its sources know about them. {@link WaveChannels} tells what to ask for.
+ * <p>
+ * Called on the main thread. The file can be made again from Telegram, and is deleted on log out.
+ */
+public final class MusicSimilar {
+
+    /** The wave is told about new tracks not for every channel. */
+    private static final int TELL_EVERY = 5;
+
+    private static final DispatchQueue queue = new DispatchQueue("musicSimilarQueue");
+    private static final MusicSimilar[] instances = new MusicSimilar[UserConfig.MAX_ACCOUNT_COUNT];
+
+    public static MusicSimilar getInstance(int account) {
+        MusicSimilar instance = instances[account];
+        if (instance == null) {
+            synchronized (MusicSimilar.class) {
+                instance = instances[account];
+                if (instance == null) {
+                    instances[account] = instance = new MusicSimilar(account);
+                }
+            }
+        }
+        return instance;
+    }
+
+    private final int account;
+    private final Helper helper;
+
+    private WaveChannels plan = new WaveChannels(WaveWeights.CURRENT);
+    /** Found channels as they came. */
+    private HashMap<Long, TLRPC.Chat> chats = new HashMap<>();
+    private HashMap<Long, ArrayList<MessageObject>> tracks = new HashMap<>();
+    /** By channel, when its latest rest began. */
+    private HashMap<Long, Long> rests = new HashMap<>();
+    private MusicSong.Index<MessageObject> songs;
+    private boolean started, ready, loading;
+    /** Channels with new tracks the wave was not told about. */
+    private int untold;
+    private boolean told;
+    private int generation;
+    /** When the latest answer came, by the clock that is never set. */
+    private long answered = -WaveWeights.CURRENT.similarDelay;
+
+    private MusicSimilar(int account) {
+        this.account = account;
+        helper = new Helper(ApplicationLoader.applicationContext, "musigram_similar_" + account + ".db");
+    }
+
+    private MusicController music() {
+        return MusicController.getInstance(account);
+    }
+
+    private MessagesController messages() {
+        return MessagesController.getInstance(account);
+    }
+
+    /* what there is */
+
+    /** Tracks the wave may play now. */
+    ArrayList<MessageObject> getTracks() {
+        final ArrayList<MessageObject> result = new ArrayList<>();
+        if (ready) {
+            for (long channel : plan.kept(banned())) {
+                result.addAll(tracksOf(channel));
+            }
+        }
+        return result;
+    }
+
+    private ArrayList<MessageObject> tracksOf(long channel) {
+        final ArrayList<MessageObject> result = tracks.get(channel);
+        return result == null ? new ArrayList<>() : result;
+    }
+
+    /** Every track that is kept, those of resting channels too. */
+    public ArrayList<MessageObject> getAllTracks() {
+        final ArrayList<MessageObject> result = new ArrayList<>();
+        for (ArrayList<MessageObject> list : tracks.values()) {
+            result.addAll(list);
+        }
+        return result;
+    }
+
+    MessageObject findSong(MusicSong song) {
+        if (songs == null) {
+            songs = new MusicSong.Index<>();
+            for (MessageObject track : getAllTracks()) {
+                songs.add(MusicSong.of(track), track);
+            }
+        }
+        return songs.get(song);
+    }
+
+    /** The track is of a channel that was found here and is not one of the user. */
+    public static boolean isSimilar(MessageObject track) {
+        return track != null && track.getDialogId() < 0 && getInstance(track.currentAccount).isSimilar(track.getDialogId());
+    }
+
+    private boolean isSimilar(long channel) {
+        return tracks.containsKey(channel) && ChatObject.isNotInChat(chatOf(channel));
+    }
+
+    /** Telegram knows better than what was kept here: the user may have joined the channel. */
+    private TLRPC.Chat chatOf(long channel) {
+        final TLRPC.Chat known = messages().getChat(-channel);
+        return known != null ? known : chats.get(channel);
+    }
+
+    /** A public channel the user is not in. */
+    private boolean isSuitable(TLRPC.Chat chat) {
+        return ChatObject.isChannelAndNotMegaGroup(chat) && ChatObject.isNotInChat(chat) && !ChatObject.isKickedFromChat(chat)
+            && !TextUtils.isEmpty(ChatObject.getPublicUsername(chat)) && messages().getRestrictionReason(chat.restriction_reason) == null;
+    }
+
+    /** Channels that must not play: hidden ones, those that rest, own ones and those the user has left. */
+    private HashSet<Long> banned() {
+        final HashSet<Long> result = music().getLibraryIds();
+        final MusicWave wave = MusicWave.getInstance(account);
+        final long now = System.currentTimeMillis();
+        for (long channel : plan.channels.keySet()) {
+            if (!isSuitable(chatOf(channel)) || music().isArchived(channel) || wave.isExcluded(channel) || WaveChannels.isResting(rests.get(channel), now, WaveWeights.CURRENT)) {
+                result.add(channel);
+            }
+        }
+        return result;
+    }
+
+    /* rests */
+
+    HashMap<Long, Long> getRests() {
+        return new HashMap<>(rests);
+    }
+
+    void onRest(long channel, long since) {
+        final Long known = rests.put(channel, since);
+        if (known != null && known == since) {
+            return;
+        }
+        MusicJournal.addRest(account, channel, since);
+    }
+
+    /** The dislike of the track that began then was taken back. */
+    void undoRest(long channel, long since) {
+        final Long rest = rests.get(channel);
+        if (since != 0 && rest != null && rest == since) {
+            rests.remove(channel);
+            MusicJournal.removeRest(account, channel, since);
+        }
+    }
+
+    /* asking Telegram: one request at a time, with silence between them */
+
+    /** It is time to choose the channels to look from: see {@link #start}. */
+    boolean isDue() {
+        return ready && music().hasLoaded() && plan.isDue(System.currentTimeMillis());
+    }
+
+    void start(ArrayList<Long> seeds) {
+        if (isDue() && !seeds.isEmpty()) {
+            plan.start(seeds, System.currentTimeMillis());
+            saveState();
+        }
+    }
+
+    private final Runnable stepRunnable = this::step;
+
+    private void later(long delay) {
+        AndroidUtilities.cancelRunOnUIThread(stepRunnable);
+        AndroidUtilities.runOnUIThread(stepRunnable, delay);
+    }
+
+    /** Asks for what is missing or has got old. Called only when the user plays unknown music. */
+    void step() {
+        if (!ready || loading || !UserConfig.getInstance(account).isClientActivated()) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        if (now < plan.pausedUntil) {
+            later(plan.pausedUntil - now + 1000);
+            return;
+        }
+        final long wait = answered + WaveWeights.CURRENT.similarDelay - SystemClock.elapsedRealtime();
+        if (wait > 0) {
+            later(wait);
+            return;
+        }
+        final WaveChannels.Request request = plan.next(banned(), now);
+        if (request == null) {
+            finish();
+        } else if (request.similar) {
+            askSimilar(request.channel);
+        } else {
+            askTracks(request.channel);
+        }
+    }
+
+    private void finish() {
+        final ArrayList<Long> lost = plan.forgetLost();
+        if (!lost.isEmpty()) {
+            for (long channel : lost) {
+                chats.remove(channel);
+                tracks.remove(channel);
+            }
+            songs = null;
+            write(database -> {
+                for (long channel : lost) {
+                    database.execSQL("DELETE FROM channels WHERE id = " + channel);
+                    database.execSQL("DELETE FROM tracks WHERE dialog = " + channel);
+                }
+            });
+        }
+        if (untold > 0 || !lost.isEmpty()) {
+            tell();
+        }
+    }
+
+    private void tell() {
+        untold = 0;
+        told = true;
+        MusicWave.getInstance(account).onSimilarChanged();
+    }
+
+    private interface Answer {
+        /** @param response null when the server refused, and only because of this channel */
+        void run(TLObject response);
+    }
+
+    private void send(TLObject request, Answer answer) {
+        loading = true;
+        final int currentGeneration = generation;
+        // otherwise a request that was refused would be sent again and again without a word
+        ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (currentGeneration != generation) {
+                return;
+            }
+            loading = false;
+            answered = SystemClock.elapsedRealtime();
+            final long pause = response != null ? 0 : error == null ? WaveWeights.CURRENT.similarPause : WaveChannels.pauseAfter(error.code, error.text, WaveWeights.CURRENT);
+            if (pause > 0) {
+                plan.pausedUntil = System.currentTimeMillis() + pause;
+                saveState();
+                if (untold > 0) {
+                    tell();
+                }
+                later(pause + 1000);
+                return;
+            }
+            answer.run(response);
+            later(WaveWeights.CURRENT.similarDelay);
+        }), ConnectionsManager.RequestFlagDoNotWaitFloodWait);
+    }
+
+    private void askSimilar(long seed) {
+        final TLRPC.Chat chat = messages().getChat(-seed);
+        if (!ChatObject.isChannel(chat)) {
+            plan.onSimilar(seed, null, System.currentTimeMillis());
+            saveState();
+            later(0);
+            return;
+        }
+        final TLRPC.TL_channels_getChannelRecommendations req = new TLRPC.TL_channels_getChannelRecommendations();
+        req.flags |= 1;
+        req.channel = MessagesController.getInputChannel(chat);
+        send(req, response -> {
+            ArrayList<Long> similar = null;
+            final ArrayList<TLRPC.Chat> fresh = new ArrayList<>();
+            if (response instanceof TLRPC.messages_Chats) {
+                similar = new ArrayList<>();
+                for (TLRPC.Chat found : ((TLRPC.messages_Chats) response).chats) {
+                    if (isSuitable(found) && similar.size() < WaveWeights.CURRENT.similarChannels) {
+                        similar.add(-found.id);
+                        chats.put(-found.id, found);
+                        fresh.add(found);
+                    }
+                }
+            }
+            plan.onSimilar(seed, similar, System.currentTimeMillis());
+            saveState();
+            for (TLRPC.Chat found : fresh) {
+                saveChannel(-found.id);
+            }
+        });
+    }
+
+    private void askTracks(long channel) {
+        final TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
+        req.peer = MessagesController.getInputPeer(chatOf(channel));
+        req.q = "";
+        req.filter = new TLRPC.TL_inputMessagesFilterMusic();
+        req.saved_reaction = null; // not a search by tags of the saved messages
+        req.limit = WaveWeights.CURRENT.similarTracks;
+        send(req, response -> {
+            final ArrayList<MessageObject> fresh = new ArrayList<>();
+            if (response instanceof TLRPC.messages_Messages) {
+                final TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+                messages().putUsers(res.users, false);
+                messages().putChats(res.chats, false);
+                final TLRPC.Chat chat = messages().getChat(-channel);
+                if (chat != null) {
+                    chats.put(channel, chat);
+                } else {
+                    messages().putChat(chats.get(channel), true); // files are asked for by it
+                }
+                for (MessageObject track : music().toTracks(res.messages)) {
+                    if (track.getDocument() != null) {
+                        fresh.add(track);
+                    }
+                }
+            }
+            plan.onTracks(channel, fresh.size(), System.currentTimeMillis());
+            tracks.put(channel, fresh);
+            songs = null;
+            saveChannel(channel);
+            saveTracks(channel, fresh);
+            untold++;
+            if (!fresh.isEmpty() && !told || untold >= TELL_EVERY) {
+                tell();
+            }
+        });
+    }
+
+    /* the file */
+
+    private static class Helper extends SQLiteOpenHelper {
+        Helper(Context context, String name) {
+            super(context, name, null, 1);
+        }
+
+        @Override
+        public void onCreate(SQLiteDatabase database) {
+            database.execSQL("CREATE TABLE state(id INTEGER PRIMARY KEY, user INTEGER, started INTEGER, paused INTEGER)");
+            database.execSQL("CREATE TABLE seeds(id INTEGER PRIMARY KEY, place INTEGER NOT NULL, asked INTEGER NOT NULL, similar TEXT)");
+            database.execSQL("CREATE TABLE channels(id INTEGER PRIMARY KEY, updated INTEGER NOT NULL, count INTEGER NOT NULL, data BLOB NOT NULL)");
+            database.execSQL("CREATE TABLE tracks(dialog INTEGER NOT NULL, id INTEGER NOT NULL, date INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(dialog, id))");
+        }
+
+        @Override
+        public void onUpgrade(SQLiteDatabase database, int from, int to) {
+            reset(database);
+        }
+
+        void reset(SQLiteDatabase database) {
+            for (String table : new String[]{"state", "seeds", "channels", "tracks"}) {
+                database.execSQL("DROP TABLE IF EXISTS " + table);
+            }
+            onCreate(database);
+        }
+    }
+
+    /** To be called when the library is read: its channels are known better there. */
+    void load() {
+        if (started) {
+            return;
+        }
+        started = true;
+        final int currentGeneration = generation;
+        final long userId = UserConfig.getInstance(account).getClientUserId();
+        queue.postRunnable(() -> {
+            WaveChannels readPlan = new WaveChannels(WaveWeights.CURRENT);
+            HashMap<Long, TLRPC.Chat> readChats = new HashMap<>();
+            HashMap<Long, ArrayList<MessageObject>> readTracks = new HashMap<>();
+            try {
+                read(helper.getWritableDatabase(), userId, readPlan, readChats, readTracks);
+            } catch (Exception e) {
+                FileLog.e(e);
+                deleteNow();
+                readPlan = new WaveChannels(WaveWeights.CURRENT);
+                readChats = new HashMap<>();
+                readTracks = new HashMap<>();
+            }
+            final WaveChannels newPlan = readPlan;
+            final HashMap<Long, TLRPC.Chat> newChats = readChats;
+            final HashMap<Long, ArrayList<MessageObject>> newTracks = readTracks;
+            final MessagesStorage storage = MessagesStorage.getInstance(account);
+            storage.getStorageQueue().postRunnable(() -> {
+                // a channel the user has joined since then is kept by Telegram itself
+                final ArrayList<TLRPC.Chat> stored = new ArrayList<>();
+                final ArrayList<Long> ids = new ArrayList<>();
+                for (long channel : newTracks.keySet()) {
+                    ids.add(-channel);
+                }
+                if (!ids.isEmpty()) {
+                    try {
+                        storage.getChatsInternal(TextUtils.join(",", ids), stored);
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                }
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (currentGeneration != generation) {
+                        return;
+                    }
+                    for (TLRPC.Chat chat : stored) {
+                        newChats.put(-chat.id, chat);
+                    }
+                    for (long channel : newTracks.keySet()) {
+                        if (messages().getChat(-channel) == null) {
+                            messages().putChat(newChats.get(channel), true);
+                        }
+                    }
+                    MusicJournal.loadRests(account, loaded -> {
+                        if (currentGeneration != generation) {
+                            return;
+                        }
+                        plan = newPlan;
+                        chats = newChats;
+                        tracks = newTracks;
+                        rests = loaded;
+                        songs = null;
+                        ready = true;
+                        if (!tracks.isEmpty()) {
+                            tell();
+                        }
+                    });
+                });
+            });
+        });
+    }
+
+    private void read(SQLiteDatabase database, long userId, WaveChannels plan, HashMap<Long, TLRPC.Chat> chats, HashMap<Long, ArrayList<MessageObject>> tracks) {
+        boolean own = false;
+        try (Cursor cursor = database.rawQuery("SELECT user, started, paused FROM state", null)) {
+            if (cursor.moveToFirst() && cursor.getLong(0) == userId) {
+                own = true;
+                plan.started = cursor.getLong(1);
+                plan.pausedUntil = cursor.getLong(2);
+            }
+        }
+        if (!own) {
+            helper.reset(database); // nothing yet, or of someone else
+            return;
+        }
+        try (Cursor cursor = database.rawQuery("SELECT id, updated, count, data FROM channels", null)) {
+            while (cursor.moveToNext()) {
+                final SerializedData data = new SerializedData(cursor.getBlob(3));
+                final TLRPC.Chat chat = TLRPC.Chat.TLdeserialize(data, data.readInt32(true), true);
+                data.cleanup();
+                final WaveChannels.Channel channel = new WaveChannels.Channel();
+                channel.updated = cursor.getLong(1);
+                channel.tracks = cursor.getInt(2);
+                plan.channels.put(cursor.getLong(0), channel);
+                chats.put(cursor.getLong(0), chat);
+            }
+        }
+        try (Cursor cursor = database.rawQuery("SELECT id, place, asked, similar FROM seeds ORDER BY place", null)) {
+            while (cursor.moveToNext()) {
+                if (cursor.getInt(1) >= 0) {
+                    plan.seeds.put(cursor.getLong(0), cursor.getLong(2));
+                }
+                if (!cursor.isNull(3)) {
+                    final ArrayList<Long> similar = new ArrayList<>();
+                    for (String id : cursor.getString(3).split(",")) {
+                        if (!id.isEmpty() && plan.channels.containsKey(Long.parseLong(id))) {
+                            similar.add(Long.parseLong(id));
+                        }
+                    }
+                    plan.found.put(cursor.getLong(0), similar);
+                }
+            }
+        }
+        try (Cursor cursor = database.rawQuery("SELECT dialog, data FROM tracks ORDER BY date DESC, id DESC", null)) {
+            while (cursor.moveToNext()) {
+                final MessageObject track = plan.channels.containsKey(cursor.getLong(0)) ? MusicDatabase.readTrack(account, cursor.getBlob(1)) : null;
+                if (track != null) {
+                    ArrayList<MessageObject> list = tracks.get(cursor.getLong(0));
+                    if (list == null) {
+                        tracks.put(cursor.getLong(0), list = new ArrayList<>());
+                    }
+                    list.add(track);
+                }
+            }
+        }
+    }
+
+    private void write(Utilities.Callback<SQLiteDatabase> action) {
+        queue.postRunnable(() -> {
+            try {
+                final SQLiteDatabase database = helper.getWritableDatabase();
+                database.beginTransaction();
+                try {
+                    action.run(database);
+                    database.setTransactionSuccessful();
+                } finally {
+                    database.endTransaction();
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
+    private void saveState() {
+        final ContentValues state = new ContentValues();
+        state.put("id", 1);
+        state.put("user", UserConfig.getInstance(account).getClientUserId());
+        state.put("started", plan.started);
+        state.put("paused", plan.pausedUntil);
+        final ArrayList<ContentValues> rows = new ArrayList<>();
+        for (Map.Entry<Long, Long> seed : plan.seeds.entrySet()) {
+            rows.add(seedRow(seed.getKey(), rows.size(), seed.getValue()));
+        }
+        for (long seed : plan.found.keySet()) {
+            if (!plan.seeds.containsKey(seed)) {
+                rows.add(seedRow(seed, -1, 0)); // of the last time, until all the new ones are asked
+            }
+        }
+        write(database -> {
+            database.replaceOrThrow("state", null, state);
+            database.delete("seeds", null, null);
+            for (ContentValues row : rows) {
+                database.insertOrThrow("seeds", null, row);
+            }
+        });
+    }
+
+    private ContentValues seedRow(long seed, int place, long asked) {
+        final List<Long> similar = plan.found.get(seed);
+        final ContentValues values = new ContentValues();
+        values.put("id", seed);
+        values.put("place", place);
+        values.put("asked", asked);
+        values.put("similar", similar == null ? null : TextUtils.join(",", similar));
+        return values;
+    }
+
+    private void saveChannel(long id) {
+        final WaveChannels.Channel channel = plan.channels.get(id);
+        final TLRPC.Chat chat = chats.get(id);
+        if (channel == null || chat == null) {
+            return;
+        }
+        final ContentValues values = new ContentValues();
+        values.put("id", id);
+        values.put("updated", channel.updated);
+        values.put("count", channel.tracks);
+        values.put("data", MusicDatabase.bytesOf(chat));
+        write(database -> database.replaceOrThrow("channels", null, values));
+    }
+
+    private void saveTracks(long channel, ArrayList<MessageObject> list) {
+        final ArrayList<MessageObject> saved = new ArrayList<>(list);
+        write(database -> {
+            database.execSQL("DELETE FROM tracks WHERE dialog = " + channel);
+            for (MessageObject track : saved) {
+                MusicDatabase.writeTrack(database, channel, track.messageOwner);
+            }
+        });
+    }
+
+    private void deleteNow() {
+        helper.close();
+        ApplicationLoader.applicationContext.deleteDatabase(helper.getDatabaseName());
+    }
+
+    /** On log out. The rests stay with the journal. */
+    void cleanup() {
+        generation++;
+        AndroidUtilities.cancelRunOnUIThread(stepRunnable);
+        started = ready = loading = told = false;
+        untold = 0;
+        plan = new WaveChannels(WaveWeights.CURRENT);
+        chats = new HashMap<>();
+        tracks = new HashMap<>();
+        rests = new HashMap<>();
+        songs = null;
+        queue.postRunnable(this::deleteNow);
+    }
+}

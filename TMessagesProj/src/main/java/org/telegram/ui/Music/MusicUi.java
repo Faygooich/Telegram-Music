@@ -4,6 +4,8 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.formatPluralString;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -50,6 +52,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
@@ -60,7 +63,19 @@ import java.io.File;
 /** Musigram: colors, texts and small views shared by the music screens. */
 public final class MusicUi {
 
+    /** Of the cover in a player while the track is paused. */
+    static final float PAUSED_SCALE = 0.88f;
+
     private MusicUi() {}
+
+    /** Apart from {@link View#animate}: a swipe of the cover cancels all that runs there. */
+    static void animateScale(View view, float scale) {
+        final ObjectAnimator animator = ObjectAnimator.ofPropertyValuesHolder(view, PropertyValuesHolder.ofFloat(View.SCALE_X, scale), PropertyValuesHolder.ofFloat(View.SCALE_Y, scale));
+        animator.setAutoCancel(true);
+        animator.setDuration(420);
+        animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        animator.start();
+    }
 
     /* colors: the own look of the app is dark or light with the coral of its logo; any other theme of Telegram gives its own */
 

@@ -287,11 +287,12 @@
     <string name="MusigramWaveUsualAbout">Favorite, forgotten and a little new</string>
     <string name="MusigramWaveFavoriteAbout">What you like for sure</string>
     <string name="MusigramWaveForgottenAbout">What has not played for long</string>
-    <string name="MusigramWaveUnknownAbout">New to you from your channels</string>
+    <string name="MusigramWaveUnknownAbout">New to you from your channels and similar ones</string>
     <string name="MusigramWaveStarting">Choosing the music…</string>
     <string name="MusigramWaveSeek">Position in the track</string>
-    <string name="MusigramWaveOther">Now: %1$s</string>
     <string name="MusigramWaveNothing">Nothing to play yet. Try another mode</string>
+    <string name="MusigramWaveSimilar">Similar channel: %1$s</string>
+    <string name="MusigramWaveChannelOff">Remove the channel from the wave</string>
     <string name="MusigramWaveOff">Don’t play in the wave</string>
     <string name="MusigramWaveLike">Like</string>
     <string name="MusigramWaveOn">Return to the wave</string>

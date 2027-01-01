@@ -156,6 +156,14 @@ final class TrackActions {
         }).show(onTop);
     }
 
+    /** For a similar channel: it is not among the sources, and has no menu of its own. */
+    void excludeChannel(MessageObject track) {
+        final MusicWave wave = MusicWave.getInstance(account);
+        final long channel = track.getDialogId();
+        wave.setExcluded(channel, true);
+        bulletins.createUndoBulletin(getString(R.string.MusigramWaveDisliked), () -> wave.setExcluded(channel, false), () -> {}).show(onTop);
+    }
+
     void allowInWave(MessageObject track) {
         MusicWave.getInstance(account).allow(track);
         say(R.raw.contact_check, getString(R.string.MusigramWaveReturned));

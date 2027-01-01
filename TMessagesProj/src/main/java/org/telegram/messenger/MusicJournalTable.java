@@ -5,7 +5,7 @@ import java.util.ArrayList;
 /** Musigram: the file of {@link MusicJournal} as SQL, apart from Android for the tests to run it. */
 final class MusicJournalTable {
 
-    static final int VERSION = 3;
+    static final int VERSION = 4;
 
     /** {@code wave_mode} of a play outside the wave; null in the records made before version 2. */
     static final int WAVE_NONE = 0;
@@ -32,10 +32,13 @@ final class MusicJournalTable {
 
     /** Plays after {@code afterId} from the first one, with what the wave has to know. */
     static String selectWave(long afterId) {
-        return "SELECT id, started, listened, duration, " + FINISH + ", by_hand, wave_mode, artist, title, document, dialog, message FROM plays WHERE id > " + afterId + " ORDER BY id";
+        return "SELECT id, started, listened, duration, " + FINISH + ", by_hand, wave_mode, artist, title, document, dialog, message, similar FROM plays WHERE id > " + afterId + " ORDER BY id";
     }
 
     static final String SELECT_MARKS = "SELECT id, kind, created, artist, title, duration, document, dialog FROM marks ORDER BY id";
+
+    /** Rests of similar channels, the latest of each. */
+    static final String SELECT_RESTS = "SELECT dialog, MAX(started) FROM rests GROUP BY dialog";
 
     /**
      * How the tracks went that came up by themselves, in the wave by its mode and, as 0, in the mix of everything:
@@ -86,6 +89,12 @@ final class MusicJournalTable {
         if (from < 3) {
             // liked while it played, for the likes of the wave to be counted
             result.add("ALTER TABLE plays ADD COLUMN liked INTEGER");
+        }
+        if (from < 4) {
+            // the track was of a similar channel, not of the library
+            result.add("ALTER TABLE plays ADD COLUMN similar INTEGER");
+            // since when a similar channel does not play; stays when the diary is cleared
+            result.add("CREATE TABLE rests(id INTEGER PRIMARY KEY AUTOINCREMENT, dialog INTEGER NOT NULL, started INTEGER NOT NULL)");
         }
         return result;
     }

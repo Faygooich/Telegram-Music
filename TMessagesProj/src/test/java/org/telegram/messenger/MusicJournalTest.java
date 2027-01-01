@@ -36,6 +36,9 @@ public class MusicJournalTest {
             + "artist TEXT, title TEXT, duration INTEGER NOT NULL DEFAULT 0, document INTEGER NOT NULL DEFAULT 0, dialog INTEGER NOT NULL DEFAULT 0)"
     };
 
+    /** What version 3 added. */
+    private static final String VERSION_3 = "ALTER TABLE plays ADD COLUMN liked INTEGER";
+
     private Connection connection;
     private Statement database;
 
@@ -87,6 +90,41 @@ public class MusicJournalTest {
     }
 
     @Test
+    public void upgradeOfVersion3KeepsRecords() throws SQLException {
+        database.execute(VERSION_1);
+        for (String statement : VERSION_2) {
+            database.execute(statement);
+        }
+        database.execute(VERSION_3);
+        play(1, MusicJournal.END_FINISHED, false, 100_000, 4);
+        database.execute("UPDATE plays SET liked = 1");
+        play(2, MusicJournal.END_SKIPPED, true, 5_000, null);
+        database.execute("INSERT INTO marks(kind, created, dialog) VALUES(3, 5, -100)");
+        final String plays = "SELECT " + COLUMNS_1 + ", expected, wave_mode, formula, liked FROM plays ORDER BY id";
+        final List<List<Object>> before = rows(plays), marks = rows(MusicJournalTable.SELECT_MARKS);
+        upgrade(3);
+        assertEquals(2, before.size());
+        assertEquals(before, rows(plays));
+        assertEquals(1, marks.size());
+        assertEquals(marks, rows(MusicJournalTable.SELECT_MARKS));
+        assertEquals(0, number("SELECT COUNT(similar) FROM plays"));
+        assertTrue(rows(MusicJournalTable.SELECT_RESTS).isEmpty());
+    }
+
+    /** As when the diary is cleared. */
+    @Test
+    public void restsStayWithoutPlays() throws SQLException {
+        upgrade(0);
+        play(1, MusicJournal.END_SKIPPED, false, 5_000, 4);
+        database.execute("INSERT INTO rests(dialog, started) VALUES(-5, 10), (-5, 30), (-6, 20)");
+        database.execute("DELETE FROM plays");
+        final List<List<Object>> rests = rows(MusicJournalTable.SELECT_RESTS + " ORDER BY dialog");
+        assertEquals(2, rests.size());
+        assertEquals(20, ((Number) rests.get(0).get(1)).longValue());
+        assertEquals(30, ((Number) rests.get(1).get(1)).longValue());
+    }
+
+    @Test
     public void waveReadsOnFromTheLastPlay() throws SQLException {
         upgrade(0);
         play(1, MusicJournal.END_SKIPPED, false, 5_000, null);
@@ -124,12 +162,13 @@ public class MusicJournalTest {
     public void upgradedIsTheSameAsNew() throws SQLException {
         database.execute(VERSION_1);
         upgrade(1);
-        final List<List<Object>> plays = rows("PRAGMA table_info(plays)"), marks = rows("PRAGMA table_info(marks)");
+        final List<List<Object>> plays = rows("PRAGMA table_info(plays)"), marks = rows("PRAGMA table_info(marks)"), rests = rows("PRAGMA table_info(rests)");
         close();
         open();
         upgrade(0);
         assertEquals(rows("PRAGMA table_info(plays)"), plays);
         assertEquals(rows("PRAGMA table_info(marks)"), marks);
+        assertEquals(rows("PRAGMA table_info(rests)"), rests);
         assertFalse(marks.isEmpty());
     }
 

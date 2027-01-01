@@ -58,6 +58,8 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
     private final BackupImageView cover;
     private final PillCover nextCover;
     private final CoverFrame coverFrame;
+    /** 0 until it is set for the first time. */
+    private float coverScale;
     private final LyricsView lyrics;
     private boolean wordsShown;
     private Runnable swipeViews;
@@ -336,6 +338,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         final boolean running = MusicUi.isRunning();
         play.setImageResource(running ? R.drawable.musigram_pause : R.drawable.musigram_play);
         play.setContentDescription(getString(running ? R.string.MusigramPause : R.string.MusigramPlay));
+        updateCoverScale(running ? 1f : MusicUi.PAUSED_SCALE);
         MusicUi.tint(shuffle, SharedConfig.shuffleMusic ? MusicUi.accent() : MusicUi.gray());
         final boolean wave = MusicWave.isCurrent(); // its order is not to be shuffled
         shuffle.setEnabled(!wave);
@@ -358,6 +361,20 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
             nextCover.setVisibility(View.VISIBLE);
             nextCover.set(following);
         }
+    }
+
+    /** The cover is smaller while the track is paused, as on the page of the wave. */
+    private void updateCoverScale(float scale) {
+        if (coverScale == scale) {
+            return;
+        }
+        if (coverScale == 0f) { // the player is only being opened
+            cover.setScaleX(scale);
+            cover.setScaleY(scale);
+        } else {
+            MusicUi.animateScale(cover, scale);
+        }
+        coverScale = scale;
     }
 
     private void toggleWords() {

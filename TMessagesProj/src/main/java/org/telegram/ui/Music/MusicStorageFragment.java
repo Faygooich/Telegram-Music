@@ -17,6 +17,7 @@ import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicSimilar;
 import org.telegram.messenger.MusicStorage;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
@@ -143,6 +144,7 @@ public class MusicStorageFragment extends MusicFragment {
             }
         }
         final ArrayList<MessageObject> tracks = music().getKnownTracks();
+        tracks.addAll(MusicSimilar.getInstance(currentAccount).getAllTracks()); // the wave has loaded them
         TrackDownload.onFiles(() -> {
             lookThrough(found, places, tracks);
             AndroidUtilities.runOnUIThread(() -> {

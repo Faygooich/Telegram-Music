@@ -8,7 +8,7 @@ final class WaveWeights {
 
     static final WaveWeights CURRENT = new WaveWeights();
 
-    int version = 1;
+    int version = 2;
 
     /* a play: what share of the track was heard, and what it says about the song */
 
@@ -83,5 +83,22 @@ final class WaveWeights {
     /** Tracks before the same artist, less when there is nothing to play. The last one is for a library of one artist. */
     int[] artistGaps = {5, 3, 1, 0};
     int best = 10;
+    /** What part of the unknown music is of similar channels. */
+    double similarShare = 0.5;
     double randomness = 0.15;
+
+    /* similar channels */
+
+    /** Own channels to look from, and how many found ones are kept. */
+    int similarSeeds = 10, similarChannels = 30;
+    /** So many channels are looked into at most: some have no music. */
+    int similarTries = 60;
+    int similarTracks = 50;
+    /** What was asked for is asked for again after this, milliseconds. */
+    long similarRefresh = 7 * 24 * 60 * 60 * 1000L;
+    /** Between two requests, and the shortest silence after the server refuses. */
+    long similarDelay = 3_000, similarPause = 60 * 60 * 1000L;
+    /** So many first tracks of a channel skipped at once, and it rests. */
+    int trialTracks = 3;
+    long trialRest = 30 * 24 * 60 * 60 * 1000L;
 }

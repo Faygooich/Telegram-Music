@@ -16,6 +16,7 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
+import org.telegram.messenger.MusicWave;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -84,6 +85,7 @@ public class MusicDock extends FrameLayout {
     private static final int WAVE = 0xFF5E1226;
 
     private final Colors colors;
+    private final int account;
     private final Runnable openPlayer;
     private final MiniPlayerView player;
     private final FrameLayout pill;
@@ -103,6 +105,7 @@ public class MusicDock extends FrameLayout {
     public MusicDock(Context context, BaseFragment fragment, Runnable openPlayer, Colors colors, GlassTabView[] tabs) {
         super(context);
         this.colors = colors;
+        this.account = fragment.getCurrentAccount();
         this.openPlayer = openPlayer;
         this.tabs = tabs;
         setWillNotDraw(false);
@@ -211,19 +214,25 @@ public class MusicDock extends FrameLayout {
         invalidate();
     }
 
-    /** The page of the wave is a player itself: the small one leaves it. */
+    private boolean isWavePlaying() {
+        return MusicWave.getInstance(account).isPlaying();
+    }
+
+    /** The page of the wave is the player of the wave: the small one leaves it, and stays there for all other music. */
     public void setWave(float visible) {
         if (colors.wave == visible) {
             return;
         }
         colors.wave = visible;
-        pill.setAlpha(1f - visible);
+        player.setWave(visible);
         update();
         updateTabColors();
     }
 
     public void update() {
-        final boolean playing = MusicUi.playing() != null && colors.wave < 1f;
+        final boolean ofWave = isWavePlaying();
+        final boolean playing = MusicUi.playing() != null && (colors.wave < 1f || !ofWave);
+        pill.setAlpha(ofWave ? 1f - colors.wave : 1f);
         if (playing != (pill.getVisibility() == VISIBLE)) {
             pill.setVisibility(playing ? VISIBLE : GONE);
             invalidate();
@@ -277,8 +286,9 @@ public class MusicDock extends FrameLayout {
         canvas.restore();
     }
 
-    static int tabsHeight() {
-        return dp(TABS + MARGIN);
+    /** Over the page of the wave. */
+    static int waveHeight(int account) {
+        return height(true) - (MusicWave.getInstance(account).isPlaying() ? dp(PLAYER + MARGIN) : 0);
     }
 
     /** Height of what stands over the bottom of a screen, without the inset of the system. */

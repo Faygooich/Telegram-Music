@@ -22,6 +22,8 @@ final class WaveModel {
 
     /** Groups of songs. */
     static final int FAMILIAR = 0, FORGOTTEN = 1, NEW = 2;
+    /** New ones of similar channels: they are not in the library of the user. */
+    static final int SIMILAR = 3;
 
     static final int PLAY = 0, LIKE = 1, PLAYLIST = 2, DISLIKE = 3;
 
@@ -38,13 +40,20 @@ final class WaveModel {
         final int[] posts;
         /** Of the latest post, milliseconds. */
         final long date;
+        /** Only in similar channels. */
+        final boolean similar;
 
         Song(Object key, String artist, long[] places, int[] posts, long date) {
+            this(key, artist, places, posts, date, false);
+        }
+
+        Song(Object key, String artist, long[] places, int[] posts, long date, boolean similar) {
             this.key = key;
             this.artist = artist;
             this.places = places;
             this.posts = posts;
             this.date = date;
+            this.similar = similar;
         }
     }
 
@@ -64,6 +73,8 @@ final class WaveModel {
         int end;
         boolean byHand;
         int mode;
+        /** The track was of a similar channel. */
+        boolean similar;
 
         Event(int kind, Object song, String artist, long place, long time) {
             this.kind = kind;
@@ -478,7 +489,7 @@ final class WaveModel {
                 session.clear();
             }
             if (event.mode > 0 && event.mode < waveGroups.size()) {
-                push(waveGroups.get(event.mode), groupAt(song, time), weights.window);
+                push(waveGroups.get(event.mode), event.similar && !known[song] ? SIMILAR : groupAt(song, time), weights.window);
             }
             // ArrayDeque takes no null
             push(lastArtists, event.artist == null ? "" : event.artist, weights.artistGaps[0]);
@@ -495,8 +506,10 @@ final class WaveModel {
             if (!Double.isNaN(rating)) {
                 final boolean heard = event.isHeard(weights);
                 if (!known[song]) {
-                    newAll = newAll * weights.newFade + 1;
-                    newHeard = newHeard * weights.newFade + (heard ? 1 : 0);
+                    if (!event.similar) { // those do not play where this share is used
+                        newAll = newAll * weights.newFade + 1;
+                        newHeard = newHeard * weights.newFade + (heard ? 1 : 0);
+                    }
                     known[song] = true;
                 }
                 double weight = heard && event.byHand ? weights.playByHand : weights.play;
@@ -709,6 +722,9 @@ final class WaveModel {
             }
             value -= weights.caution / Math.sqrt(1 + songSums.weight(song, 1) + weights.cautionArtist * artistData);
             score[song] = value;
+            if (group[song] == NEW && info.similar) {
+                group[song] = SIMILAR;
+            }
 
             banned[song] = excluded.songs.contains(info.key) || info.artist != null && excluded.artists.contains(info.artist)
                 || lastPlay[song] != 0 && now - lastPlay[song] < weights.songGap

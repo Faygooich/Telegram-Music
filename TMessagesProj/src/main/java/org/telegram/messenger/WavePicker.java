@@ -38,7 +38,8 @@ final class WavePicker {
         if (!model.canForget()) {
             forgotten = 0;
         }
-        return new double[]{1 - fresh - forgotten, forgotten, fresh};
+        final double similar = mode == WaveModel.MODE_UNKNOWN ? weights.similarShare : 0;
+        return new double[]{1 - fresh - forgotten, forgotten, fresh - similar, similar};
     }
 
     /** A track that stays in the queue before those to be picked. */
@@ -60,7 +61,7 @@ final class WavePicker {
     /** The track to start with: the one that is liked the most for sure. Null when there is nothing to play. */
     WaveModel.Song first() {
         final boolean unknown = mode == WaveModel.MODE_UNKNOWN;
-        final int[] order = unknown ? new int[]{WaveModel.NEW, WaveModel.FAMILIAR, WaveModel.FORGOTTEN} : new int[]{WaveModel.FAMILIAR, WaveModel.FORGOTTEN, WaveModel.NEW};
+        final int[] order = unknown ? new int[]{WaveModel.NEW, WaveModel.SIMILAR, WaveModel.FAMILIAR, WaveModel.FORGOTTEN} : new int[]{WaveModel.FAMILIAR, WaveModel.FORGOTTEN, WaveModel.NEW};
         for (int gap : weights.artistGaps) {
             for (int group : order) {
                 final int[] found = best(group, gap, 1, !unknown && group != WaveModel.NEW);

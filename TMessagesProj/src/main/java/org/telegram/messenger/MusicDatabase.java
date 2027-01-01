@@ -150,14 +150,18 @@ final class MusicDatabase {
     }
 
     private MessageObject readTrack(byte[] bytes) {
-        final MessageObject track = readMessage(bytes, true);
+        return readTrack(account, bytes);
+    }
+
+    static MessageObject readTrack(int account, byte[] bytes) {
+        final MessageObject track = readMessage(account, bytes, true);
         if (track != null) {
             MusicSong.of(track); // takes a while for thousands of tracks: not on the main thread
         }
         return track;
     }
 
-    private MessageObject readMessage(byte[] bytes, boolean checkMedia) {
+    private static MessageObject readMessage(int account, byte[] bytes, boolean checkMedia) {
         try {
             final SerializedData data = new SerializedData(bytes);
             final TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(true), true);
@@ -238,7 +242,7 @@ final class MusicDatabase {
         database.replaceOrThrow("state", null, values);
     }
 
-    private static void writeTrack(SQLiteDatabase database, long dialogId, TLRPC.Message message) {
+    static void writeTrack(SQLiteDatabase database, long dialogId, TLRPC.Message message) {
         final ContentValues values = new ContentValues();
         values.put("dialog", dialogId);
         values.put("id", message.id);
@@ -254,7 +258,7 @@ final class MusicDatabase {
         database.replaceOrThrow("peers", null, values);
     }
 
-    private static byte[] bytesOf(TLObject object) {
+    static byte[] bytesOf(TLObject object) {
         final SerializedData data = new SerializedData();
         object.serializeToStream(data);
         final byte[] bytes = data.toByteArray();
@@ -270,7 +274,7 @@ final class MusicDatabase {
             final ArrayList<MusicAlbums.Album> result = new ArrayList<>();
             try (Cursor cursor = helper.getWritableDatabase().rawQuery("SELECT dialog, id, title, cover FROM albums", null)) {
                 while (cursor.moveToNext()) {
-                    result.add(new MusicAlbums.Album(cursor.getLong(0), cursor.getInt(1), cursor.getString(2), cursor.isNull(3) ? null : readMessage(cursor.getBlob(3), false)));
+                    result.add(new MusicAlbums.Album(cursor.getLong(0), cursor.getInt(1), cursor.getString(2), cursor.isNull(3) ? null : readMessage(account, cursor.getBlob(3), false)));
                 }
             } catch (Exception e) {
                 FileLog.e(e);

@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsCompat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MusicController;
 import org.telegram.messenger.MusicUpdate;
+import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -42,6 +43,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.ui.Music.MusicFragment;
 import org.telegram.ui.Music.MusicHomeFragment;
+import org.telegram.ui.Music.MusicPlayerSheet;
 import org.telegram.ui.Music.MusicProfileFragment;
 import org.telegram.ui.Music.MusicSearchFragment;
 import org.telegram.ui.Music.MusicUi;
@@ -168,7 +170,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             MusicProfileFragment.showAccounts(this);
             return true;
         });
-        dock = new MusicDock(context, this, () -> openTab(POSITION_WAVE), colors, tabs);
+        dock = new MusicDock(context, this, this::openPlayer, colors, tabs);
         dock.getTabsLayout().addTabToIgnoreClick(tabs[POSITION_PROFILE]);
 
         glassColor.setColor(MusicUi.background());
@@ -346,6 +348,15 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             MusicUpdate.markSeen();
         }
         tabs[POSITION_PROFILE].setCounter(MusicUpdate.isUnseen() ? "1" : null, true, animated);
+    }
+
+    /** The wave has its page, everything else plays in the large player. */
+    private void openPlayer() {
+        if (MusicWave.getInstance(currentAccount).isPlaying()) {
+            openTab(POSITION_WAVE);
+        } else if (MusicUi.playing() != null) {
+            new MusicPlayerSheet(this).show();
+        }
     }
 
     /** The panel takes the colors of the wave as its page comes. */

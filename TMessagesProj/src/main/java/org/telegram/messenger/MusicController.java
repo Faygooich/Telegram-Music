@@ -203,6 +203,7 @@ public class MusicController extends BaseController implements NotificationCente
             likeTarget = null;
             playlistChanges.clear();
             forgetPlayed(currentAccount);
+            MusicSimilar.getInstance(currentAccount).cleanup();
             MusicWave.getInstance(currentAccount).cleanup();
             started = ready = loading = loadedOnce = catchingUp = wanted = false;
             state = new MusicDatabase.State();
@@ -1095,7 +1096,7 @@ public class MusicController extends BaseController implements NotificationCente
         return true;
     }
 
-    private ArrayList<MessageObject> toTracks(ArrayList<TLRPC.Message> messages) {
+    ArrayList<MessageObject> toTracks(ArrayList<TLRPC.Message> messages) {
         final ArrayList<MessageObject> tracks = new ArrayList<>();
         for (TLRPC.Message message : messages) {
             final MessageObject track = new MessageObject(currentAccount, message, false, true);
@@ -1832,6 +1833,28 @@ public class MusicController extends BaseController implements NotificationCente
         ofProfile.addAll(liked.tracks);
     }
 
+    /** Chats with known tracks, also those the user has left. */
+    HashSet<Long> getLibraryIds() {
+        final HashSet<Long> result = new HashSet<>();
+        for (MessageObject track : library) {
+            result.add(track.getDialogId());
+        }
+        return result;
+    }
+
+    /** Public channels of the user that play in the wave: similar ones are looked for from them. */
+    ArrayList<Long> getPublicChannels() {
+        final ArrayList<Long> result = new ArrayList<>();
+        for (int i = 0; i < sources.size(); i++) {
+            final Source source = sources.valueAt(i);
+            if (source.type == TYPE_CHANNEL && !isArchived(source.dialogId) && !MusicWave.getInstance(currentAccount).isExcluded(source.dialogId)
+                && !TextUtils.isEmpty(ChatObject.getPublicUsername(getMessagesController().getChat(-source.dialogId)))) {
+                result.add(source.dialogId);
+            }
+        }
+        return result;
+    }
+
     HashSet<Long> getArchivedIds() {
         return new HashSet<>(archivedIds());
     }
@@ -2412,9 +2435,15 @@ public class MusicController extends BaseController implements NotificationCente
         return message;
     }
 
+    /** A track to play for a record of the journal: of the library or else of a similar channel. Null when there is none. */
+    public MessageObject findFile(MusicJournal.Entry entry) {
+        final MessageObject known = findSong(entry.song());
+        return known != null ? known : MusicSimilar.getInstance(currentAccount).findSong(entry.song());
+    }
+
     /** The track of a record of the journal; one that is not among the known ones any more is only good for its name. */
     public MessageObject findPlayed(MusicJournal.Entry entry) {
-        final MessageObject known = findSong(entry.song());
+        final MessageObject known = findFile(entry);
         return known != null ? known : new MessageObject(currentAccount, audioMessage(getUserConfig().getClientUserId(), -1700000000 - (int) (entry.id % 100000000),
             entry.title == null ? "" : entry.title, entry.artist == null ? "" : entry.artist, (int) (entry.duration / 1000)), false, false);
     }
@@ -2485,6 +2514,9 @@ public class MusicController extends BaseController implements NotificationCente
             }
             rebuildSources();
             notifyChanged();
+            if (last) {
+                MusicSimilar.getInstance(currentAccount).load();
+            }
             if (last) {
                 if (!unsaved.isEmpty()) {
                     saveLibrary();

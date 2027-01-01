@@ -107,8 +107,9 @@ public final class MusicJournal {
             return new Mark(MusicJournalTable.MARK_ARTIST, System.currentTimeMillis(), name, null, 0, 0, 0);
         }
 
-        static Mark ofPlace(long dialogId) {
-            return new Mark(MusicJournalTable.MARK_CHANNEL, System.currentTimeMillis(), null, null, 0, 0, dialogId);
+        /** @param name for a channel that the app may not know later */
+        static Mark ofPlace(long dialogId, String name) {
+            return new Mark(MusicJournalTable.MARK_CHANNEL, System.currentTimeMillis(), null, name, 0, 0, dialogId);
         }
 
         public boolean isSong() {
@@ -150,7 +151,7 @@ public final class MusicJournal {
     static class WavePlay {
         long id, time, listened, duration, place;
         int post, end, mode;
-        boolean byHand;
+        boolean byHand, similar;
         MusicSong song;
     }
 
@@ -206,6 +207,7 @@ public final class MusicJournal {
         if (pick != null) {
             values.put("expected", pick.expected);
             values.put("formula", WaveWeights.CURRENT.version);
+            values.put("similar", pick.similar);
         }
         values.put("artist", track.getMusicAuthor(false));
         values.put("title", track.getMusicTitle());
@@ -267,12 +269,19 @@ public final class MusicJournal {
         }
     }
 
-    /** The dislike was taken back at once: the play says nothing about the song. */
-    static void onDislikeUndone(MessageObject track) {
-        if (disliked != null && disliked.track == track) {
-            save(disliked, END_LEFT);
-            disliked = null;
+    /**
+     * The dislike was taken back at once: the play says nothing about the song.
+     *
+     * @return when that play began, 0 when it is not known
+     */
+    static long onDislikeUndone(MessageObject track) {
+        if (disliked == null || disliked.track != track) {
+            return 0;
         }
+        save(disliked, END_LEFT);
+        final long started = disliked.started;
+        disliked = null;
+        return started;
     }
 
     /** The heart was tapped, or the track was put to a playlist, or that was taken back. */
@@ -328,6 +337,33 @@ public final class MusicJournal {
             }
         }
         return result;
+    }
+
+    /* similar channels that rest: this stays too */
+
+    static void addRest(int account, long dialogId, long started) {
+        final ContentValues values = new ContentValues();
+        values.put("dialog", dialogId);
+        values.put("started", started);
+        run(UserConfig.getInstance(account).getClientUserId(), database -> database.insert("rests", null, values));
+    }
+
+    /** The dislike it began with was taken back. */
+    static void removeRest(int account, long dialogId, long started) {
+        run(UserConfig.getInstance(account).getClientUserId(), database -> database.delete("rests", "dialog = " + dialogId + " AND started = " + started, null));
+    }
+
+    /** By channel, when its latest rest began. Gives nothing at all when the file can not be read. */
+    static void loadRests(int account, Utilities.Callback<HashMap<Long, Long>> callback) {
+        read(account, callback, database -> {
+            final HashMap<Long, Long> result = new HashMap<>();
+            try (Cursor cursor = database.rawQuery(MusicJournalTable.SELECT_RESTS, null)) {
+                while (cursor.moveToNext()) {
+                    result.put(cursor.getLong(0), cursor.getLong(1));
+                }
+            }
+            return result;
+        });
     }
 
     private static void save(Play play, int end) {
@@ -439,6 +475,7 @@ public final class MusicJournal {
                     play.song = new MusicSong(cursor.getString(7), cursor.getString(8), play.duration / 1000., cursor.getLong(9));
                     play.place = cursor.getLong(10);
                     play.post = cursor.getInt(11);
+                    play.similar = cursor.getInt(12) != 0;
                     plays.add(play);
                 }
             } catch (Exception e) {

@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
@@ -34,6 +35,8 @@ public class MiniPlayerView extends FrameLayout implements NotificationCenter.No
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private MessageObject shown;
     private float progress;
+    /** From 0 to 1: how much of the page of the wave is under it. */
+    private float wave;
 
     public MiniPlayerView(Context context, BaseFragment fragment, Runnable openPlayer) {
         super(context);
@@ -68,11 +71,25 @@ public class MiniPlayerView extends FrameLayout implements NotificationCenter.No
         updateColors();
     }
 
-    public void updateColors() {
-        title.setTextColor(MusicUi.text());
-        artist.setTextColor(MusicUi.gray());
-        MusicUi.tint(play, MusicUi.text());
+    private int mix(int color, int overWave) {
+        return ColorUtils.blendARGB(color, overWave, wave);
+    }
+
+    void setWave(float visible) {
+        wave = visible;
+        updateTexts();
+        invalidate();
+    }
+
+    private void updateTexts() {
+        title.setTextColor(mix(MusicUi.text(), 0xFFFFFFFF));
+        artist.setTextColor(mix(MusicUi.gray(), 0xFFF3C9CF));
+        MusicUi.tint(play, mix(MusicUi.text(), 0xFFFFFFFF));
         updateLike();
+    }
+
+    public void updateColors() {
+        updateTexts();
         setBackground(Theme.createRadSelectorDrawable(MusicUi.ripple(), 27, 27));
         invalidate();
     }
@@ -99,7 +116,7 @@ public class MiniPlayerView extends FrameLayout implements NotificationCenter.No
     private void updateLike() {
         final MessageObject track = MusicUi.playing();
         if (track != null) {
-            actions.showHeart(like, track, MusicUi.text());
+            actions.showHeart(like, track, mix(MusicUi.text(), 0xFFFFFFFF));
         }
     }
 
@@ -137,9 +154,9 @@ public class MiniPlayerView extends FrameLayout implements NotificationCenter.No
     protected void onDraw(@NonNull Canvas canvas) {
         // over the lower edge and past the round ends, so that all of it is on the pill
         final float left = dp(24), right = getWidth() - dp(24), top = dp(48.5f), bottom = top + dp(2);
-        paint.setColor(MusicUi.line());
+        paint.setColor(mix(MusicUi.line(), 0x40FFFFFF));
         canvas.drawRoundRect(left, top, right, bottom, dp(1), dp(1), paint);
-        paint.setColor(MusicUi.bright());
+        paint.setColor(mix(MusicUi.bright(), 0xFFFFFFFF));
         canvas.drawRoundRect(left, top, left + (right - left) * progress, bottom, dp(1), dp(1), paint);
     }
 }

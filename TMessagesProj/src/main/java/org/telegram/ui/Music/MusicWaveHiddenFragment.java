@@ -84,7 +84,8 @@ public class MusicWaveHiddenFragment extends MusicFragment {
                 artists.add(MusicListView.Item.setting(2, R.drawable.musigram_user, mark.artist, "", back));
             } else {
                 final MusicController.Source source = music().getSource(mark.dialogId);
-                places.add(source != null ? MusicListView.Item.source(3, source, back) : MusicListView.Item.setting(3, R.drawable.musigram_note, MusicUi.peerName(currentAccount, mark.dialogId), "", back));
+                final String known = MusicUi.peerName(currentAccount, mark.dialogId), name = known.isEmpty() && mark.title != null ? mark.title : known;
+                places.add(source != null ? MusicListView.Item.source(3, source, back) : MusicListView.Item.setting(3, R.drawable.musigram_note, name, "", back));
             }
         }
         add(items, songs, 1, R.string.MusigramWaveSongs);

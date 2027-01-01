@@ -295,11 +295,12 @@
     <string name="MusigramWaveUsualAbout">Любимое, забытое и немного нового</string>
     <string name="MusigramWaveFavoriteAbout">То, что точно нравится</string>
     <string name="MusigramWaveForgottenAbout">То, что давно не играло</string>
-    <string name="MusigramWaveUnknownAbout">Новое для тебя из твоих каналов</string>
+    <string name="MusigramWaveUnknownAbout">Новое для тебя из твоих и похожих каналов</string>
     <string name="MusigramWaveStarting">Подбираем музыку…</string>
     <string name="MusigramWaveSeek">Время трека</string>
-    <string name="MusigramWaveOther">Сейчас: %1$s</string>
     <string name="MusigramWaveNothing">Пока нечего играть. Попробуй другой режим</string>
+    <string name="MusigramWaveSimilar">Похожий канал: %1$s</string>
+    <string name="MusigramWaveChannelOff">Убрать канал из волны</string>
     <string name="MusigramWaveOff">Не включать в волне</string>
     <string name="MusigramWaveLike">Нравится</string>
     <string name="MusigramWaveOn">Вернуть в волну</string>

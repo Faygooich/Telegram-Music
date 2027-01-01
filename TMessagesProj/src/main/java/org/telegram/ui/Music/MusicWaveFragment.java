@@ -23,6 +23,7 @@ import android.widget.TextView;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicSimilar;
 import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -30,13 +31,12 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
-import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 
 import java.util.ArrayList;
 
-/** Musigram: the page of the wave. It is also the player of the main screen: whatever plays is shown here. */
+/** Musigram: the page of the wave. It is the player of the wave only: other music plays in the usual one. */
 public class MusicWaveFragment extends MusicFragment {
 
     private static final int WHITE = 0xFFFFFFFF, ON_WHITE = 0xFFA3202F, PLAY = 0xFFDB3520, PALE = 0xFFF3C9CF, WORDS_ON = 0xFFFF9E8A, RIPPLE = 0x26FFFFFF;
@@ -44,7 +44,6 @@ public class MusicWaveFragment extends MusicFragment {
     /** Height of the screen under which everything but the cover gets smaller. */
     private static final int COMPACT_UNDER = 740;
     /** Of the cover while the music is paused. */
-    private static final float PAUSED_SCALE = 0.88f;
 
     private static final int[] MODES = {MusicWave.USUAL, MusicWave.FAVORITE, MusicWave.FORGOTTEN, MusicWave.UNKNOWN};
     private static final int[] ABOUT = {R.string.MusigramWaveUsualAbout, R.string.MusigramWaveFavoriteAbout, R.string.MusigramWaveForgottenAbout, R.string.MusigramWaveUnknownAbout};
@@ -71,6 +70,7 @@ public class MusicWaveFragment extends MusicFragment {
     private PillCover nextCover;
     private TrackActions actions;
     private MessageObject shown;
+    private int dockHeight;
     private boolean resumed;
 
     /** Name of a mode of the wave. */
@@ -81,6 +81,11 @@ public class MusicWaveFragment extends MusicFragment {
 
     private MusicWave wave() {
         return MusicWave.getInstance(currentAccount);
+    }
+
+    /** The track of the wave, null when it does not play. */
+    private MessageObject playing() {
+        return wave().isPlaying() ? MusicUi.playing() : null;
     }
 
     @Override
@@ -144,12 +149,7 @@ public class MusicWaveFragment extends MusicFragment {
         }
         modes = new GlassTabs(context);
         modes.setColors(WHITE, ON_WHITE, WHITE);
-        modes.setTabs(modeNames, null, index -> {
-            wave().setMode(MODES[index]);
-            if (MusicUi.playing() != null && !wave().isPlaying()) {
-                startWave(); // instead of the other music
-            }
-        });
+        modes.setTabs(modeNames, null, index -> wave().setMode(MODES[index]));
         glass(modes, GlassTabs.HEIGHT / 2f);
         page.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, GlassTabs.HEIGHT, 12, 4, 12, 0));
 
@@ -195,9 +195,7 @@ public class MusicWaveFragment extends MusicFragment {
         controls = new LinearLayout(context);
         controls.setGravity(Gravity.CENTER);
         dislike = button(context, R.drawable.musigram_dislike, R.string.MusigramWaveOff, () -> {
-            if (wave().isPlaying()) {
-                withTrack(actions::dislike);
-            }
+            withTrack(actions::dislike);
         });
         previous = button(context, R.drawable.musigram_prev, R.string.MusigramPrevTrack, () -> MediaController.getInstance().playPreviousMessage());
         following = button(context, R.drawable.musigram_next, R.string.MusigramNextTrack, () -> MediaController.getInstance().playNextMessage());
@@ -221,7 +219,7 @@ public class MusicWaveFragment extends MusicFragment {
         play.setPadding(dp(21), dp(21), dp(21), dp(21));
         play.setBackground(Theme.createSimpleSelectorCircleDrawable(dp(84), WHITE, 0xFFFFE3DE));
         play.setOnClickListener(v -> {
-            if (MusicUi.playing() != null) {
+            if (playing() != null) {
                 MusicController.togglePlayback();
             } else {
                 startWave();
@@ -373,14 +371,14 @@ public class MusicWaveFragment extends MusicFragment {
     }
 
     private void withTrack(org.telegram.messenger.Utilities.Callback<MessageObject> action) {
-        final MessageObject track = MusicUi.playing();
+        final MessageObject track = playing();
         if (track != null) {
             action.run(track);
         }
     }
 
     private void openPlayer() {
-        if (MusicUi.playing() != null) {
+        if (playing() != null) {
             new MusicPlayerSheet(navigation()).show();
         }
     }
@@ -394,7 +392,7 @@ public class MusicWaveFragment extends MusicFragment {
     protected void updateInsets() {
         super.updateInsets();
         if (page != null) {
-            page.setPadding(0, insetTop + headerHeight(), 0, insetBottom + MusicDock.tabsHeight() + dp(8));
+            page.setPadding(0, insetTop + headerHeight(), 0, insetBottom + MusicDock.waveHeight(currentAccount) + dp(8));
         }
     }
 
@@ -411,25 +409,29 @@ public class MusicWaveFragment extends MusicFragment {
             return;
         }
         final MusicWave wave = wave();
-        final MessageObject track = MusicUi.playing();
-        final boolean playing = track != null, ofWave = !playing || wave.isPlaying() || wave.isStarting(), running = MusicUi.isRunning();
+        final MessageObject track = playing();
+        final boolean playing = track != null, running = playing && MusicUi.isRunning();
+        final int dock = MusicDock.waveHeight(currentAccount);
+        if (dockHeight != dock) {
+            dockHeight = dock;
+            updateInsets(); // the small player has come or gone
+        }
         sea.setRunning(running && resumed);
-        final CharSequence from = ofWave ? null : MusicController.getPlayingTitle();
-        place.setVisibility(ofWave ? View.GONE : View.VISIBLE);
-        if (!ofWave) {
-            place.setText(formatString(R.string.MusigramWaveOther, from != null ? from : MusicUi.peerName(track.currentAccount, track.getDialogId())));
+        final boolean similar = MusicSimilar.isSimilar(track);
+        place.setVisibility(similar ? View.VISIBLE : View.GONE);
+        if (similar) {
+            place.setText(formatString(R.string.MusigramWaveSimilar, MusicUi.peerName(track.currentAccount, track.getDialogId())));
         }
         play.setImageResource(running ? R.drawable.musigram_pause : R.drawable.musigram_play);
         play.setContentDescription(getString(running ? R.string.MusigramPause : R.string.MusigramPlay));
         play.setAlpha(wave.isStarting() ? 0.6f : 1f);
         for (ImageView view : new ImageView[]{dislike, previous, following, like}) {
-            final boolean enabled = playing && (view != dislike || wave.isPlaying());
-            view.setEnabled(enabled);
-            view.setAlpha(enabled ? 1f : 0.4f);
+            view.setEnabled(playing);
+            view.setAlpha(playing ? 1f : 0.4f);
         }
         final int mode = wave.getMode();
         int selected = -1;
-        for (int i = 0; ofWave && i < MODES.length; i++) {
+        for (int i = 0; i < MODES.length; i++) {
             if (MODES[i] == mode) {
                 selected = i;
             }
@@ -437,10 +439,10 @@ public class MusicWaveFragment extends MusicFragment {
         modes.select(selected);
         seek.setVisibility(playing ? View.VISIBLE : View.INVISIBLE);
         seek.update(track);
-        final float scale = running || !playing ? 1f : PAUSED_SCALE;
+        final float scale = running || !playing ? 1f : MusicUi.PAUSED_SCALE;
         if (coverScale != scale) {
             coverScale = scale;
-            cover.animate().scaleX(scale).scaleY(scale).setDuration(420).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
+            MusicUi.animateScale(cover, scale);
         }
         cover.setVisibility(track == null ? View.INVISIBLE : View.VISIBLE);
         emptyCover.setVisibility(track == null ? View.VISIBLE : View.INVISIBLE);
@@ -558,7 +560,7 @@ public class MusicWaveFragment extends MusicFragment {
             return;
         }
         if (id == NotificationCenter.messagePlayingProgressDidChanged && seek != null) {
-            seek.update(MusicUi.playing());
+            seek.update(playing());
             if (wordsShown) {
                 lyrics.progress();
             }

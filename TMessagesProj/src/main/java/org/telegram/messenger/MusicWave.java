@@ -59,12 +59,15 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     static final class Pick {
         final int mode;
         final double expected;
+        /** Of a similar channel, not of the library. */
+        final boolean similar;
         /** The track has started: when it is played once more, it is not the choice of the wave. */
         private boolean started;
 
-        Pick(int mode, double expected) {
+        Pick(int mode, double expected, boolean similar) {
             this.mode = mode;
             this.expected = expected;
+            this.similar = similar;
         }
     }
 
@@ -122,6 +125,13 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                 MusicJournal.onFailed(playing);
                 onFailed(playing);
             }
+        }
+    }
+
+    /** There are other tracks of similar channels. */
+    void onSimilarChanged() {
+        if (isPlaying() && getMode() == UNKNOWN) {
+            signal(false, true);
         }
     }
 
@@ -210,15 +220,26 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         final ArrayList<MusicSong> kept = new ArrayList<>(), played = new ArrayList<>();
         ArrayList<MusicJournal.Mark> marks;
         HashSet<Long> hidden;
+        /** Similar channels, when the latest rest of each began. */
+        HashMap<Long, Long> rests;
+        /** Channels to look for similar ones from, null when it is not the time. They are cut down to the best ones. */
+        ArrayList<Long> seeds;
         /** Null when it is the same as before. */
         Tracks tracks;
     }
 
     /** Known tracks, latest first. */
     private static final class Tracks {
-        final ArrayList<MessageObject> ofChats = new ArrayList<>(), ofProfile = new ArrayList<>();
+        final ArrayList<MessageObject> ofChats = new ArrayList<>(), ofProfile = new ArrayList<>(), ofSimilar = new ArrayList<>();
         HashSet<Long> liked, own;
         long userId;
+    }
+
+    /** Tracks of similar channels the songs are made with: only for unknown music. */
+    private ArrayList<MessageObject> similarTracks = new ArrayList<>();
+
+    private boolean isOffline() {
+        return ConnectionsManager.getInstance(account).getConnectionState() == ConnectionsManager.ConnectionStateWaitingForNetwork;
     }
 
     /** @param keepNext the next track stays: it is being loaded, and may be coming in already */
@@ -250,8 +271,16 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                 signal.hidden.add(mark.dialogId);
             }
         }
-        if (libraryChanged) {
+        final MusicSimilar similar = MusicSimilar.getInstance(account);
+        // without the network the wave plays what the user has
+        final ArrayList<MessageObject> ofSimilar = signal.mode == UNKNOWN && !isOffline() ? similar.getTracks() : new ArrayList<>();
+        if (signal.mode == UNKNOWN) {
+            signal.rests = similar.getRests();
+            signal.seeds = similar.isDue() ? MusicController.getInstance(account).getPublicChannels() : null;
+        }
+        if (libraryChanged || !ofSimilar.equals(similarTracks)) {
             libraryChanged = false;
+            similarTracks = ofSimilar;
             signal.tracks = takeTracks();
         }
         final long after = knownPlay;
@@ -262,13 +291,22 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                 return;
             }
             final long time = System.nanoTime();
+            final HashMap<Long, Long> newRests = signal.rests == null ? new HashMap<>() : WaveChannels.newRests(playEvents, signal.rests, WaveWeights.CURRENT);
+            signal.hidden.addAll(newRests.keySet());
             final ArrayList<Choice> choices = choose(signal);
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("wave: " + copies.size() + " songs, " + this.plays.size() + " plays, " + (System.nanoTime() - time) / 1_000_000 + " ms");
             }
             AndroidUtilities.runOnUIThread(() -> {
                 if (signal.number == lastSignal) {
+                    onRests(newRests);
                     apply(signal, choices);
+                    if (signal.seeds != null) {
+                        similar.start(signal.seeds);
+                    }
+                    if (signal.mode == UNKNOWN) {
+                        similar.step();
+                    }
                 }
             });
         }));
@@ -277,7 +315,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     private Tracks takeTracks() {
         final Tracks result = new Tracks();
         MusicController.getInstance(account).takeKnown(result.ofChats, result.ofProfile);
-        for (ArrayList<MessageObject> tracks : new ArrayList[]{result.ofChats, result.ofProfile}) {
+        result.ofSimilar.addAll(similarTracks);
+        for (ArrayList<MessageObject> tracks : new ArrayList[]{result.ofChats, result.ofProfile, result.ofSimilar}) {
             for (int i = tracks.size() - 1; i >= 0; i--) {
                 final MessageObject track = tracks.get(i);
                 MusicSong.of(track); // kept with the track, for the queue not to touch it
@@ -291,6 +330,16 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         result.own = MusicController.getInstance(account).getOwnIds();
         result.userId = UserConfig.getInstance(account).getClientUserId();
         return result;
+    }
+
+    /** These similar channels are not for the user: nothing more of them for a while. */
+    private void onRests(HashMap<Long, Long> rests) {
+        for (long channel : rests.keySet()) {
+            MusicSimilar.getInstance(account).onRest(channel, rests.get(channel));
+            if (isPlaying()) {
+                removeUpNext(track -> track.getDialogId() == channel && picks.containsKey(track));
+            }
+        }
     }
 
     private void apply(Signal signal, ArrayList<Choice> choices) {
@@ -350,6 +399,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         /** How many of the first tracks are of chats, the others are of the profile. */
         int ofChats;
         long date;
+        /** In similar channels only. */
+        boolean similar;
         boolean liked;
     }
 
@@ -403,7 +454,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             final MusicJournal.WavePlay play = plays.get(i);
             // the profile is not a place: its tracks are of all channels
             final long place = play.place == userId && play.post < 0 ? 0 : play.place;
-            playEvents.add(WaveModel.Event.play(keyOf(play.song), play.song.artist(), place, play.post, play.time, play.listened, play.duration, play.end, play.byHand, play.mode));
+            final WaveModel.Event event = WaveModel.Event.play(keyOf(play.song), play.song.artist(), place, play.post, play.time, play.listened, play.duration, play.end, play.byHand, play.mode);
+            event.similar = play.similar;
+            playEvents.add(event);
         }
     }
 
@@ -428,6 +481,21 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             copy.tracks.add(track);
             copy.liked = true;
         }
+        for (MessageObject track : tracks.ofSimilar) {
+            final Copies copy = copiesOf(track, keys);
+            // a song the user has plays from the library, and is hidden when it is hidden there
+            final boolean similar = copy.similar || copy.tracks.isEmpty();
+            if (similar) {
+                copy.similar = true;
+                copy.tracks.add(copy.ofChats++, track);
+                copy.liked |= tracks.liked.contains(track.getDocument().id);
+                copy.date = Math.max(copy.date, track.messageOwner.date * 1000L);
+            }
+            if (!copy.places.contains(track.getDialogId())) {
+                copy.places.add(track.getDialogId());
+                copy.posts.add(track.getId());
+            }
+        }
         final ArrayList<WaveModel.Song> list = new ArrayList<>(keys.size());
         for (MusicSong key : keys) {
             final Copies copy = copies.get(key);
@@ -444,7 +512,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                     channel = places[i];
                 }
             }
-            list.add(new WaveModel.Song(key, key.artist(), places, posts, copy.date));
+            list.add(new WaveModel.Song(key, key.artist(), places, posts, copy.date, copy.similar));
             if (copy.liked) {
                 likes.add(new WaveModel.Event(WaveModel.LIKE, key, key.artist(), channel, 0));
             }
@@ -486,6 +554,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             }
         }
         final WaveModel model = new WaveModel(library, events, excluded, System.currentTimeMillis(), TimeZone.getDefault(), WaveWeights.CURRENT);
+        if (signal.seeds != null) {
+            signal.seeds = WaveChannels.seeds(model, signal.seeds, WaveWeights.CURRENT);
+        }
         final WavePicker picker = new WavePicker(model, signal.mode, new Random());
         for (MusicSong song : signal.played) {
             picker.skip(keyOf(song));
@@ -503,7 +574,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         }
         final ArrayList<Choice> result = new ArrayList<>();
         for (WaveModel.Song song : chosen) {
-            result.add(new Choice(trackOf(song.key, signal.hidden), new Pick(signal.mode, model.taste(model.indexOf(song.key)))));
+            result.add(new Choice(trackOf(song.key, signal.hidden), new Pick(signal.mode, model.taste(model.indexOf(song.key)), song.similar)));
         }
         return result;
     }
@@ -540,25 +611,30 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     }
 
     private void replaceFailed(MessageObject track) {
-        final boolean offline = ConnectionsManager.getInstance(account).getConnectionState() == ConnectionsManager.ConnectionStateWaitingForNetwork;
         final TLRPC.Document document = track.getDocument();
-        if (offline || document == null || fails >= MAX_FAILS || !failed.add(document.id)) {
+        if (isOffline() || document == null || fails >= MAX_FAILS || !failed.add(document.id)) {
             return;
         }
         fails++;
         libraryChanged = true;
         final Tracks known = takeTracks();
         known.ofChats.addAll(known.ofProfile);
+        final int own = known.ofChats.size();
+        final Pick pick = picks.get(track);
+        if (pick != null && pick.similar) {
+            known.ofChats.addAll(known.ofSimilar);
+        }
         MessageObject copy = null;
-        for (MessageObject other : known.ofChats) {
+        boolean similar = false;
+        for (int i = 0; i < known.ofChats.size() && copy == null; i++) {
+            final MessageObject other = known.ofChats.get(i);
             if (MusicSong.isSame(other, track) && !isHidden(other.getDialogId())) {
                 copy = other;
-                break;
+                similar = i >= own;
             }
         }
-        final Pick pick = picks.get(track);
         if (copy != null && pick != null) {
-            picks.put(copy, new Pick(pick.mode, pick.expected));
+            picks.put(copy, new Pick(pick.mode, pick.expected, similar));
         }
         MediaController.getInstance().replaceFailed(copy);
     }
@@ -693,7 +769,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                 return;
             }
             MusicJournal.removeMark(account, mark);
-            MusicJournal.onDislikeUndone(playing);
+            MusicSimilar.getInstance(account).undoRest(playing.getDialogId(), MusicJournal.onDislikeUndone(playing));
             if (isPlaying()) {
                 lastSignal++;
                 keepQueue = true;
@@ -775,7 +851,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             return;
         }
         if (exclude) {
-            add(MusicJournal.Mark.ofPlace(dialogId));
+            final TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+            add(MusicJournal.Mark.ofPlace(dialogId, chat == null ? null : chat.title));
             if (isPlaying()) {
                 removeUpNext(track -> track.getDialogId() == dialogId);
             }
@@ -845,6 +922,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         marksOf = 0;
         marks.clear();
         failed.clear();
+        similarTracks = new ArrayList<>();
         libraryChanged = true;
         forgetPlays();
         notifyChanged();
