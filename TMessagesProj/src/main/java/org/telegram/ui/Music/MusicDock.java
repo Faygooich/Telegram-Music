@@ -273,13 +273,17 @@ public class MusicDock extends FrameLayout {
         if (content == 0) {
             return;
         }
+        if (colors.wave == 1f) {
+            return; // nothing is scrolled there, and the sea has its own color at the bottom
+        }
         final int height = getPaddingBottom() + dp(40);
-        final int color = colors.mix(MusicUi.background(), WaveView.BOTTOM);
+        final int color = MusicUi.background();
         if (fadeColor != color || fadeHeight != height) {
             fadeColor = color;
             fadeHeight = height;
             fade.setShader(new LinearGradient(0, 0, 0, height, new int[]{ColorUtils.setAlphaComponent(color, 0), ColorUtils.setAlphaComponent(color, 0xD8)}, null, Shader.TileMode.CLAMP));
         }
+        fade.setAlpha(Math.round(255 * (1f - colors.wave)));
         canvas.save();
         canvas.translate(0, getHeight() - height);
         canvas.drawRect(0, 0, getWidth(), height, fade);

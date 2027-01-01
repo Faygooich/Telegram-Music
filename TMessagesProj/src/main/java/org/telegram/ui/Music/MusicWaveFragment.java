@@ -4,6 +4,9 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Outline;
 import android.graphics.drawable.Drawable;
@@ -15,6 +18,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -31,6 +35,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 
@@ -43,7 +48,8 @@ public class MusicWaveFragment extends MusicFragment {
     private static final int COVER = 290, COVER_RADIUS = 28;
     /** Height of the screen under which everything but the cover gets smaller. */
     private static final int COMPACT_UNDER = 740;
-    /** Of the cover while the music is paused. */
+    /** Milliseconds from the start page to the player and back. */
+    private static final int TO_PLAYER = 1150, TO_START = 760;
 
     private static final int[] MODES = {MusicWave.USUAL, MusicWave.FAVORITE, MusicWave.FORGOTTEN, MusicWave.UNKNOWN};
     private static final int[] ABOUT = {R.string.MusigramWaveUsualAbout, R.string.MusigramWaveFavoriteAbout, R.string.MusigramWaveForgottenAbout, R.string.MusigramWaveUnknownAbout};
@@ -63,7 +69,7 @@ public class MusicWaveFragment extends MusicFragment {
     private Drawable repeatGlass, repeatOn;
     private float coverScale = 1f;
     private BackupImageView cover;
-    private ImageView emptyCover, dislike, previous, play, following, like, repeat;
+    private ImageView tune, dislike, previous, play, following, like, repeat;
     private TextView title, artist, next;
     private LinearLayout nextRow, controls;
     private boolean compact;
@@ -72,6 +78,13 @@ public class MusicWaveFragment extends MusicFragment {
     private MessageObject shown;
     private int dockHeight;
     private boolean resumed;
+    private WaveStart start;
+    /** From 0, the page before the music, to 1, the player. */
+    private float time;
+    private boolean playerShown;
+    private ValueAnimator transition;
+    /** The page is not seen yet: it opens as it has to be. */
+    private boolean opening;
 
     /** Name of a mode of the wave. */
     static String nameOf(int mode) {
@@ -125,7 +138,8 @@ public class MusicWaveFragment extends MusicFragment {
         place.setTextColor(0xCCFFFFFF);
         names.addView(place, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 1, 0, 0));
         bar.addView(names, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 0, 0, 12, 0));
-        bar.addView(button(context, R.drawable.musigram_tune, R.string.MusigramWaveHidden, () -> navigation().presentFragment(new MusicWaveHiddenFragment())), LayoutHelper.createLinear(48, 48));
+        tune = button(context, R.drawable.musigram_tune, R.string.MusigramWaveHidden, () -> navigation().presentFragment(new MusicWaveHiddenFragment()));
+        bar.addView(tune, LayoutHelper.createLinear(48, 48));
         more = button(context, R.drawable.musigram_more, R.string.MusigramTrackMenu, () -> withTrack(this::openTrackMenu));
         bar.addView(more, LayoutHelper.createLinear(48, 48));
         header.addView(bar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56));
@@ -142,6 +156,12 @@ public class MusicWaveFragment extends MusicFragment {
         page.setClipChildren(false);
         page.setClipToPadding(false);
         root.addView(page, root.indexOfChild(header), MusicUi.fill());
+        start = new WaveStart(context, sea, PLAY, this::startWave);
+        root.addView(start, root.indexOfChild(header), MusicUi.fill());
+        time = 0;
+        playerShown = false;
+        // whatever moves the player moves the ends of the transition too
+        page.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> setTime(time));
 
         final ArrayList<String> modeNames = new ArrayList<>();
         for (int mode : MODES) {
@@ -164,12 +184,7 @@ public class MusicWaveFragment extends MusicFragment {
             }
         });
         cover.setOnClickListener(v -> openPlayer());
-        emptyCover = MusicUi.icon(context, R.drawable.musigram_wave, 0xE6FFFFFF);
-        emptyCover.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        emptyCover.setPadding(dp(64), dp(64), dp(64), dp(64));
-        emptyCover.setBackground(Theme.createRoundRectDrawable(dp(COVER_RADIUS), 0x1FFFFFFF));
         stage.addView(cover);
-        stage.addView(emptyCover);
         // the words take the place of the cover
         lyrics = new LyricsView(context, WHITE, 0x99FFFFFF);
         lyrics.setVisibility(View.GONE);
@@ -334,6 +349,133 @@ public class MusicWaveFragment extends MusicFragment {
         getBaseSimpleGlass().setCapture((canvas, position) -> sea.drawSea(canvas));
     }
 
+    /* between the page before the music and the player */
+
+    private void updateSea() {
+        // before the music the button floats, so the sea moves too
+        final boolean floats = SharedConfig.animationsEnabled() && (!playerShown || transition != null);
+        sea.setRunning(resumed && (floats || playing() != null && MusicUi.isRunning()));
+        start.invalidate();
+    }
+
+    private void showPlayer(boolean shown) {
+        final boolean animated = resumed && !opening && page.getWidth() > 0 && SharedConfig.animationsEnabled();
+        if (playerShown == shown && (animated || transition == null)) {
+            return;
+        }
+        playerShown = shown;
+        if (transition != null) {
+            transition.cancel();
+        }
+        final float end = shown ? 1 : 0;
+        if (!animated) {
+            setTime(end);
+            return;
+        }
+        final ValueAnimator animator = transition = ValueAnimator.ofFloat(time, end);
+        animator.setDuration((long) (Math.abs(end - time) * (shown ? TO_PLAYER : TO_START)));
+        animator.setInterpolator(new LinearInterpolator()); // each part has its own
+        animator.addUpdateListener(animation -> {
+            if (page != null) {
+                setTime((float) animation.getAnimatedValue());
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (transition == animation) {
+                    transition = null;
+                    if (page != null) {
+                        updateSea();
+                    }
+                }
+            }
+        });
+        animator.start();
+    }
+
+    /**
+     * The button comes out of the water and goes to its place in the player, a large wave takes the modes from the bottom,
+     * and when it goes down, the cover and the rest come up from under it, the nearest to the button first.
+     */
+    private void setTime(float time) {
+        this.time = time;
+        if (page.getWidth() == 0) {
+            return;
+        }
+        final int top = page.getPaddingTop(), bottom = page.getHeight() - page.getPaddingBottom() - dp(4) - modes.getHeight();
+        start.setSpace(top, bottom);
+        final int playX = xOf(play) + play.getWidth() / 2;
+        start.setEnd(playX, yOf(play) + play.getHeight() / 2f, play.getWidth() / 2f);
+        start.setTime(time);
+        play.setVisibility(time == 1 ? View.VISIBLE : View.INVISIBLE);
+
+        // the modes go under the water at the bottom and come back over the cover
+        final float sunk = WaveStart.smooth(WaveStart.part(time, 0, 0.26f)), back = ease(time, 0.5f, 0.86f);
+        final boolean below = time < 0.38f;
+        modes.setTranslationY(below ? bottom - modes.getTop() + dp(36) * sunk : -dp(18) * (1 - back));
+        modes.setAlpha(below ? 1 - sunk : back);
+
+        if (!wordsShown) {
+            rise(stage, ease(time, 0.36f, 0.86f), WaveStart.part(time, 0.36f, 0.46f), 130, 0.6f);
+        }
+        rise(title, ease(time, 0.5f, 0.88f), ease(time, 0.5f, 0.8f), 44, 1);
+        rise(artist, ease(time, 0.54f, 0.92f), ease(time, 0.54f, 0.84f), 44, 1);
+        rise(seek, ease(time, 0.58f, 0.94f), ease(time, 0.58f, 0.86f), 32, 1);
+        for (ImageView view : new ImageView[]{previous, following, dislike, like}) {
+            final float delay = view == previous || view == following ? 0 : 0.07f;
+            final float out = ease(time, 0.6f + delay, 0.93f + delay);
+            view.setTranslationX((playX - xOf(view) - view.getWidth() / 2f) * 0.7f * (1 - out));
+            rise(view, 1, out, 0, 1);
+            view.setScaleX(0.5f + 0.5f * out);
+            view.setScaleY(0.5f + 0.5f * out);
+        }
+        final float row = ease(time, 0.64f, 0.96f), last = ease(time, 0.7f, 1);
+        rise(nextRow, row, row, 48, 0);
+        rise(repeat, row, row, 48, 0);
+        rise(extras, last, last, 48, 1);
+        // the button of the menu makes room for itself
+        final float menu = ease(time, 0.6f, 0.9f);
+        rise(more, 1, menu, 0, 1);
+        tune.setTranslationX(more.getWidth() * (1 - menu));
+    }
+
+    private static float ease(float time, float from, float to) {
+        return CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(WaveStart.part(time, from, to));
+    }
+
+    /**
+     * @param up from 0, under its place, to 1, in it
+     * @param from distance in dp
+     * @param scale at the start, 0 to leave it alone
+     */
+    private static void rise(View view, float up, float alpha, float from, float scale) {
+        view.setVisibility(alpha > 0 ? View.VISIBLE : View.INVISIBLE);
+        view.setAlpha(alpha);
+        view.setTranslationY(dp(from) * (1 - up));
+        if (scale > 0) {
+            view.setScaleX(scale + (1 - scale) * up);
+            view.setScaleY(scale + (1 - scale) * up);
+        }
+    }
+
+    /** The place of a view of the page, without what moves it for a time. */
+    private int xOf(View view) {
+        int x = 0;
+        for (View at = view; at != page; at = (View) at.getParent()) {
+            x += at.getLeft();
+        }
+        return x;
+    }
+
+    private int yOf(View view) {
+        int y = 0;
+        for (View at = view; at != page; at = (View) at.getParent()) {
+            y += at.getTop();
+        }
+        return y;
+    }
+
     private void startWave() {
         wave().toggle(() -> actions.say(R.raw.error, getString(R.string.MusigramWaveNothing)));
     }
@@ -416,7 +558,8 @@ public class MusicWaveFragment extends MusicFragment {
             dockHeight = dock;
             updateInsets(); // the small player has come or gone
         }
-        sea.setRunning(running && resumed);
+        showPlayer(playing);
+        updateSea();
         final boolean similar = MusicSimilar.isSimilar(track);
         place.setVisibility(similar ? View.VISIBLE : View.GONE);
         if (similar) {
@@ -427,7 +570,6 @@ public class MusicWaveFragment extends MusicFragment {
         play.setAlpha(wave.isStarting() ? 0.6f : 1f);
         for (ImageView view : new ImageView[]{dislike, previous, following, like}) {
             view.setEnabled(playing);
-            view.setAlpha(playing ? 1f : 0.4f);
         }
         final int mode = wave.getMode();
         int selected = -1;
@@ -437,23 +579,17 @@ public class MusicWaveFragment extends MusicFragment {
             }
         }
         modes.select(selected);
-        seek.setVisibility(playing ? View.VISIBLE : View.INVISIBLE);
-        seek.update(track);
+        sea.setWeather(Math.max(0, selected), wave.isStarting());
+        start.setMode(nameOf(mode), getString(wave.isStarting() ? R.string.MusigramWaveStarting : ABOUT[Math.max(0, selected)]), wave.isStarting());
+        if (playing) {
+            seek.update(track);
+        }
         final float scale = running || !playing ? 1f : MusicUi.PAUSED_SCALE;
         if (coverScale != scale) {
             coverScale = scale;
             MusicUi.animateScale(cover, scale);
         }
-        cover.setVisibility(track == null ? View.INVISIBLE : View.VISIBLE);
-        emptyCover.setVisibility(track == null ? View.VISIBLE : View.INVISIBLE);
-        if (track == null) {
-            title.setText(nameOf(mode));
-            for (int i = 0; i < MODES.length; i++) {
-                if (MODES[i] == mode) {
-                    artist.setText(getString(wave.isStarting() ? R.string.MusigramWaveStarting : ABOUT[i]));
-                }
-            }
-        } else if (shown != track) {
+        if (track != null && shown != track) {
             title.setText(MusicUi.title(track));
             artist.setText(MusicUi.artist(track));
             MusicUi.setRoundCover(cover, track, dp(COVER_RADIUS));
@@ -468,13 +604,13 @@ public class MusicWaveFragment extends MusicFragment {
             if (wordsShown) {
                 if (track == null) {
                     toggleWords();
+                    stage.animate().cancel(); // the cover goes away together with the player
+                    setTime(time);
                 } else {
                     lyrics.set(track);
                 }
             }
         }
-        extras.setVisibility(playing ? View.VISIBLE : View.INVISIBLE);
-        more.setVisibility(playing ? View.VISIBLE : View.GONE);
         extras.updateTimer();
         updateLike();
         updateRepeat();
@@ -500,8 +636,10 @@ public class MusicWaveFragment extends MusicFragment {
     }
 
     private void updateNext() {
-        final ArrayList<MessageObject> upNext = shown == null ? new ArrayList<>() : MediaController.getInstance().getUpNext();
-        nextRow.setVisibility(shown == null ? View.INVISIBLE : View.VISIBLE);
+        if (shown == null) {
+            return; // the row goes away as it is
+        }
+        final ArrayList<MessageObject> upNext = MediaController.getInstance().getUpNext();
         nextCover.setVisibility(upNext.isEmpty() ? View.GONE : View.VISIBLE);
         if (upNext.isEmpty()) {
             next.setText(getString(R.string.MusigramQueueEnd));
@@ -524,7 +662,9 @@ public class MusicWaveFragment extends MusicFragment {
     @Override
     public void onResume() {
         resumed = true;
+        opening = true; // what has changed meanwhile was not seen
         super.onResume();
+        opening = false;
     }
 
     @Override
@@ -534,11 +674,18 @@ public class MusicWaveFragment extends MusicFragment {
         if (sea != null) {
             sea.setRunning(false);
         }
+        if (transition != null) {
+            transition.end();
+        }
     }
 
     @Override
     public void clearViews() {
         super.clearViews();
+        if (transition != null) {
+            transition.cancel();
+        }
+        start = null;
         coverScale = 1f;
         extras = null;
         lyrics = null;
