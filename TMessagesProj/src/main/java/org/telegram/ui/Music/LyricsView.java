@@ -47,7 +47,7 @@ class LyricsView extends ScrollView {
     /** The place in the song is not shown yet: it is taken at once, without a move. */
     private boolean follow;
     private ValueAnimator scroll;
-    private final int textColor, grayColor;
+    private int textColor, grayColor;
 
     LyricsView(Context context, int textColor, int grayColor) {
         super(context);
@@ -61,6 +61,23 @@ class LyricsView extends ScrollView {
         setVerticalFadingEdgeEnabled(true);
         setFadingEdgeLength(dp(48));
         setOverScrollMode(OVER_SCROLL_NEVER);
+    }
+
+    void setColors(int textColor, int grayColor) {
+        if (this.textColor == textColor && this.grayColor == grayColor) {
+            return;
+        }
+        this.textColor = textColor;
+        this.grayColor = grayColor;
+        final boolean plain = lines == null && result != null && !result.isEmpty();
+        for (int i = 0; i < column.getChildCount(); i++) {
+            final TextView view = (TextView) column.getChildAt(i);
+            if (view instanceof Row) {
+                ((Row) view).setColors(textColor, grayColor);
+            } else {
+                view.setTextColor(plain && i == 0 ? textColor : grayColor);
+            }
+        }
     }
 
     void set(MessageObject track) {
@@ -258,7 +275,7 @@ class LyricsView extends ScrollView {
     /** A line of the song: the one that is sung grows a little and takes the bright color. */
     private static class Row extends TextView {
 
-        private final int textColor, grayColor;
+        private int textColor, grayColor;
         private float lit;
         private ValueAnimator animator;
 
@@ -266,6 +283,12 @@ class LyricsView extends ScrollView {
             super(context);
             this.textColor = textColor;
             this.grayColor = grayColor;
+        }
+
+        void setColors(int textColor, int grayColor) {
+            this.textColor = textColor;
+            this.grayColor = grayColor;
+            setLit(lit);
         }
 
         void light(boolean on, boolean animated) {

@@ -191,6 +191,7 @@ public class MusicAppearanceFragment extends MusicFragment {
             MusicUi.setColorfulPlayer(!MusicUi.colorfulPlayer());
             updateList();
         }));
+        items.add(MusicListView.Item.setting(2, R.drawable.musigram_wave, getString(R.string.MusigramWaveLook), getString(waveName()), this::nextWave));
         if (LiteMode.isBlurSupported()) {
             items.add(MusicListView.Item.setting(2, R.drawable.musigram_tune, getString(R.string.MusigramGlass), onOff(LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR)), this::toggleGlass));
         }
@@ -329,6 +330,17 @@ public class MusicAppearanceFragment extends MusicFragment {
     private void nextShape() {
         final int shape = MusicUi.coverShape();
         MusicUi.setCoverShape(shape == MusicUi.SHAPE_ROUND ? MusicUi.SHAPE_SQUARE : shape == MusicUi.SHAPE_SQUARE ? MusicUi.SHAPE_CIRCLE : MusicUi.SHAPE_ROUND);
+        redrawAll();
+    }
+
+    private static int waveName() {
+        final int look = MusicUi.waveLook();
+        return look == MusicUi.WAVE_PALE ? R.string.MusigramWavePale : look == MusicUi.WAVE_OFF ? R.string.MusigramOff : R.string.MusigramWaveBright;
+    }
+
+    private void nextWave() {
+        final int look = MusicUi.waveLook();
+        MusicUi.setWaveLook(look == MusicUi.WAVE_BRIGHT ? MusicUi.WAVE_PALE : look == MusicUi.WAVE_PALE ? MusicUi.WAVE_OFF : MusicUi.WAVE_BRIGHT);
         redrawAll();
     }
 

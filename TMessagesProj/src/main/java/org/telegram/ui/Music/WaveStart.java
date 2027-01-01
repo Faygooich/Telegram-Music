@@ -43,7 +43,7 @@ class WaveStart extends FrameLayout {
     private final TextView name, about;
     private final View button;
     private final Drawable play, pause;
-    private final Paint white = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float radius = dp(RADIUS);
     private float endX, endY, endRadius;
     /** From 0, before the music, to 1, the player. */
@@ -54,19 +54,17 @@ class WaveStart extends FrameLayout {
     private ValueAnimator pressing;
     private boolean waiting;
 
-    WaveStart(Context context, WaveView sea, int playColor, Runnable onPlay) {
+    WaveStart(Context context, WaveView sea, Runnable onPlay) {
         super(context);
         this.sea = sea;
-        white.setColor(0xFFFFFFFF);
-        play = icon(R.drawable.musigram_play, playColor);
-        pause = icon(R.drawable.musigram_pause, playColor);
+        play = icon(R.drawable.musigram_play);
+        pause = icon(R.drawable.musigram_pause);
 
         names = new LinearLayout(context);
         names.setOrientation(LinearLayout.VERTICAL);
         name = MusicUi.label(context, 32, true);
         about = MusicUi.label(context, 16, false);
         for (TextView view : new TextView[]{name, about}) {
-            view.setTextColor(0xFFFFFFFF);
             view.setGravity(Gravity.CENTER);
         }
         names.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 38, 20, 0, 20, 0));
@@ -85,10 +83,17 @@ class WaveStart extends FrameLayout {
         addView(button, LayoutHelper.createFrame(RADIUS * 2, RADIUS * 2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
     }
 
-    private Drawable icon(int res, int color) {
-        final Drawable icon = getContext().getDrawable(res).mutate();
-        icon.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
-        return icon;
+    private Drawable icon(int res) {
+        return getContext().getDrawable(res).mutate();
+    }
+
+    void setColors(WaveColors colors) {
+        name.setTextColor(colors.text);
+        about.setTextColor(colors.text);
+        fill.setColor(colors.button);
+        play.setColorFilter(new PorterDuffColorFilter(colors.play, PorterDuff.Mode.SRC_IN));
+        pause.setColorFilter(new PorterDuffColorFilter(colors.play, PorterDuff.Mode.SRC_IN));
+        invalidate();
     }
 
     /** @param top, bottom of the space between the header and the modes */
@@ -198,14 +203,14 @@ class WaveStart extends FrameLayout {
         final float wet = 1 - smooth(part(time, 0.2f, 0.52f));
         button.setTranslationY(y - button.getHeight() / 2f);
 
-        final float pulse = waiting ? 0.5f + 0.5f * (float) Math.sin(SystemClock.elapsedRealtime() / 180f) : 0;
+        final float pulse = waiting && sea.isMoving() ? 0.5f + 0.5f * (float) Math.sin(SystemClock.elapsedRealtime() / 180f) : 0;
         final float ring = r + dpf2(HALO) * (1 - move) * (1 + 0.5f * pulse);
         // in its own layer: the water is drawn only over the button, and its edge stays smooth
         final int layer = canvas.saveLayer(x - ring - 1, y - ring - 1, x + ring + 1, y + ring + 1, null);
-        halo.setColor(0xFFFFFFFF);
+        halo.setColor(fill.getColor());
         halo.setAlpha((int) (0x29 * (1 - move)));
         canvas.drawCircle(x, y, ring, halo);
-        canvas.drawCircle(x, y, r, white);
+        canvas.drawCircle(x, y, r, fill);
         // one icon is gone before the other comes
         final float out = smooth(part(time, 0.28f, 0.46f)), in = smooth(part(time, 0.44f, 0.64f));
         canvas.save();

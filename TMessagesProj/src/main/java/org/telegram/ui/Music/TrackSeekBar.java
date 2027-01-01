@@ -32,7 +32,7 @@ class TrackSeekBar extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint timePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final AnimatedFloat pressed = new AnimatedFloat(this, 0, 220, CubicBezierInterpolator.EASE_OUT_QUINT);
-    private final int color;
+    private int color;
     private final RectF line = new RectF();
     private final Path clip = new Path();
     private MessageObject track;
@@ -44,8 +44,7 @@ class TrackSeekBar extends View {
     TrackSeekBar(Context context, int color, int timeColor) {
         super(context);
         timePaint.setTextSize(dp(13));
-        timePaint.setColor(timeColor);
-        this.color = color;
+        setColors(color, timeColor);
         setContentDescription(getString(R.string.MusigramWaveSeek));
         setFocusable(true);
         setAccessibilityDelegate(new FloatSeekBarAccessibilityDelegate(true) {
@@ -62,6 +61,12 @@ class TrackSeekBar extends View {
                 }
             }
         });
+    }
+
+    void setColors(int color, int timeColor) {
+        this.color = color;
+        timePaint.setColor(timeColor);
+        invalidate();
     }
 
     /** Shows the track as it plays now; called with every step of it. */

@@ -155,6 +155,9 @@
     <string name="MusigramShapeSquare">Square</string>
     <string name="MusigramShapeCircle">Circle</string>
     <string name="MusigramColorfulPlayer">Player in the color of the cover</string>
+    <string name="MusigramWaveLook">Look of the wave</string>
+    <string name="MusigramWaveBright">Bright</string>
+    <string name="MusigramWavePale">Pale</string>
     <string name="MusigramGlass">Glass panel</string>
     <string name="MusigramArchive">Hidden playlists</string>
     <string name="MusigramArchiveInfo">Hidden playlists are left out of the shuffled folders. Swipe one to the left to bring it back</string>
@@ -280,7 +283,7 @@
     <string name="MusigramUpdateAbout">Install it over this one: your login and settings will stay</string>
     <string name="MusigramTabWave">Wave</string>
     <string name="MusigramWave">My wave</string>
-    <string name="MusigramWaveUsual">Usual</string>
+    <string name="MusigramWaveUsual">Classic</string>
     <string name="MusigramWaveFavorite">Favorite</string>
     <string name="MusigramWaveForgotten">Forgotten</string>
     <string name="MusigramWaveUnknown">Unknown</string>

@@ -4,6 +4,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -25,22 +26,17 @@ import androidx.core.graphics.ColorUtils;
  */
 class WaveView extends View {
 
-    static final int TOP = 0xFFE04A2E, BOTTOM = 0xFFA82440;
-
-    /** Under the player: length, height, distance of the middle from the bottom, all in dp, seconds for one length (less than 0 to the left) and color. */
+    /** Under the player: length, height, distance of the middle from the bottom, all in dp, seconds for one length (less than 0 to the left). */
     private static final float[][] LINES = {{183, 17, 580, -7}, {130, 12, 490, 5}, {183, 14, 390, -7}, {98, 7, 270, 6}, {183, 10, -20, -9}};
-    private static final int[] COLORS = {0x0DFFFFFF, 0x0DFFFFFF, 0x475A0A23, 0x525A0A23, 0x005A0A23};
 
-    /** Before the music: height and distance from the surface. The line of the surface has the color of the weather. */
+    /** Before the music: height and distance from the surface. The line of the surface has the color of the weather, the others are in {@link WaveColors}. */
     private static final float[][] START_LINES = {{16, -90}, {12, -50}, {14, 0}, {12, 78}, {10, 168}};
-    private static final int[] START_COLORS = {0x12FFFFFF, 0x14FFFFFF, 0, 0x4D320218, 0x57320218};
     private static final int SURFACE = 2;
     /** How much of the growth of the waves goes to the distances behind the surface. */
     private static final float FAR_SPREAD = 0.7f;
 
-    /** Of the modes in the order of their tabs: share of the height of the waves, rise of the water in dp, speed, color. */
+    /** Of the modes in the order of their tabs: share of the height of the waves, rise of the water in dp, speed. */
     private static final float[][] WEATHER = {{1f, 0, 1.6f}, {1.35f, 36, 2.2f}, {0.35f, -44, 0.8f}, {1.8f, -14, 3.2f}};
-    private static final int[] WATER = {0xD18A2038, 0xD1BA1E34, 0xDB581434, 0xD64A0A3A};
     /** While the first track is being chosen the sea hurries. */
     private static final float HURRY = 1.8f;
     /** Milliseconds in which the weather comes most of the way to the new one. */
@@ -59,6 +55,10 @@ class WaveView extends View {
     private float speed, time;
     private long lastFrame, lastMove;
     private final Runnable onMoved;
+    private WaveColors colors = WaveColors.get();
+    /** Without the sea: the color of the cover at the top, now and at the end of its change. */
+    private int backdrop = colors.bottom, backdropTarget = colors.bottom;
+    private ValueAnimator backdropAnimator;
 
     /** From 0, the sea under the player, to 1, the sea before the music. */
     private float start;
@@ -76,7 +76,55 @@ class WaveView extends View {
         over.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
     }
 
+    /** The theme has changed: the sea takes its color at once. */
+    void setColors(WaveColors colors) {
+        if (this.colors == colors) {
+            return;
+        }
+        this.colors = colors;
+        if (backdropAnimator != null) {
+            backdropAnimator.cancel();
+        }
+        backdrop = backdropTarget = colors.bottom;
+        if (weather >= 0) {
+            changeWater(1);
+        }
+        updateBackground();
+        invalidate();
+    }
+
+    private void updateBackground() {
+        final int[] parts = isOff() ? MusicUi.backdropColors(backdrop) : new int[]{colors.top, colors.bottom};
+        background.setShader(new LinearGradient(0, 0, 0, getHeight(), parts, null, Shader.TileMode.CLAMP));
+    }
+
+    /** There is no sea: nothing moves, and the page is as the usual player. */
+    private boolean isOff() {
+        return colors.look == MusicUi.WAVE_OFF;
+    }
+
+    /** Only without the sea, see {@link MusicUi#backdropOf}. */
+    void setBackdrop(int color) {
+        if (!isOff() || backdropTarget == color) {
+            return;
+        }
+        backdropTarget = color;
+        if (backdropAnimator != null) {
+            backdropAnimator.cancel();
+        }
+        final int from = backdrop;
+        backdropAnimator = ValueAnimator.ofFloat(0, 1);
+        backdropAnimator.setDuration(350);
+        backdropAnimator.addUpdateListener(animation -> {
+            backdrop = ColorUtils.blendARGB(from, color, (float) animation.getAnimatedValue());
+            updateBackground();
+            invalidate();
+        });
+        backdropAnimator.start();
+    }
+
     void setRunning(boolean running) {
+        running &= !isOff();
         if (this.running != running) {
             this.running = running;
             lastFrame = 0;
@@ -116,6 +164,9 @@ class WaveView extends View {
      * @param surge how much higher than usual all the water is now, in pixels
      */
     void setStart(float start, float surge) {
+        if (isOff()) {
+            surge = 0;
+        }
         if (this.start != start || this.surge != surge) {
             this.start = start;
             this.surge = surge;
@@ -129,7 +180,11 @@ class WaveView extends View {
         rise += (dpf2(to[1]) - rise) * part;
         rate += (to[2] * (hurry ? HURRY : 1) - rate) * part;
         surface += (surfaceTo - surface) * part;
-        final int color = WATER[weather];
+        changeWater(part);
+    }
+
+    private void changeWater(float part) {
+        final int color = colors.water[weather];
         water[0] += (Color.alpha(color) - water[0]) * part;
         water[1] += (Color.red(color) - water[1]) * part;
         water[2] += (Color.green(color) - water[2]) * part;
@@ -139,7 +194,7 @@ class WaveView extends View {
     /* the lines now */
 
     private float heightOf(int line) {
-        return dpf2(lerp(LINES[line][1], START_LINES[line][0] * heights, start));
+        return isOff() ? 0 : dpf2(lerp(LINES[line][1], START_LINES[line][0] * heights, start));
     }
 
     private float middleOf(int line) {
@@ -147,15 +202,15 @@ class WaveView extends View {
         if (distance < 0) {
             distance *= 1 + FAR_SPREAD * Math.max(0, heights - 1); // the lines behind are close to each other: large waves would cross
         }
-        return lerp(getHeight() - dpf2(LINES[line][2]), surface - rise + dpf2(distance), start) - surge;
+        return lerp(getHeight() - dpf2(LINES[line][2]), surface - (isOff() ? 0 : rise) + dpf2(distance), start) - surge;
     }
 
     private int colorOf(int line) {
         if (start == 0) {
-            return COLORS[line];
+            return colors.lines[line];
         }
-        final int color = line == SURFACE ? Color.argb((int) water[0], (int) water[1], (int) water[2], (int) water[3]) : START_COLORS[line];
-        return ColorUtils.blendARGB(COLORS[line], color, start);
+        final int color = line == SURFACE ? Color.argb((int) water[0], (int) water[1], (int) water[2], (int) water[3]) : colors.startLines[line];
+        return ColorUtils.blendARGB(colors.lines[line], color, start);
     }
 
     /** From 0 to 1: how far the line has gone along its length. */
@@ -207,7 +262,7 @@ class WaveView extends View {
 
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
-        background.setShader(new LinearGradient(0, 0, 0, height, TOP, BOTTOM, Shader.TileMode.CLAMP));
+        updateBackground();
         for (int i = 0; i < paths.length; i++) {
             paths[i] = null;
         }

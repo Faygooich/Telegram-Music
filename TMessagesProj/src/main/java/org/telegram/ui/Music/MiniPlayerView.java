@@ -82,9 +82,9 @@ public class MiniPlayerView extends FrameLayout implements NotificationCenter.No
     }
 
     private void updateTexts() {
-        title.setTextColor(mix(MusicUi.text(), 0xFFFFFFFF));
-        artist.setTextColor(mix(MusicUi.gray(), 0xFFF3C9CF));
-        MusicUi.tint(play, mix(MusicUi.text(), 0xFFFFFFFF));
+        title.setTextColor(mix(MusicUi.text(), WaveColors.get().text));
+        artist.setTextColor(mix(MusicUi.gray(), WaveColors.get().pale));
+        MusicUi.tint(play, mix(MusicUi.text(), WaveColors.get().text));
         updateLike();
     }
 
@@ -116,7 +116,7 @@ public class MiniPlayerView extends FrameLayout implements NotificationCenter.No
     private void updateLike() {
         final MessageObject track = MusicUi.playing();
         if (track != null) {
-            actions.showHeart(like, track, mix(MusicUi.text(), 0xFFFFFFFF));
+            actions.showHeart(like, track, mix(MusicUi.text(), WaveColors.get().text));
         }
     }
 

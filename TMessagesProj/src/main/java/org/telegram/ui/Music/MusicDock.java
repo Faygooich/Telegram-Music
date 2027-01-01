@@ -65,24 +65,22 @@ public class MusicDock extends FrameLayout {
                 return MusicUi.background(); // white glass is not seen on a white card
             }
             if (key == Theme.key_glass_tabSelected || key == Theme.key_glass_tabSelectedText) {
-                return mix(MusicUi.accent(), 0xFFFFFFFF);
+                return mix(MusicUi.accent(), WaveColors.get().tabOn);
             } else if (key == Theme.key_glass_tabUnselected) {
-                return mix(MusicUi.text(), 0xFFF3C9CF);
+                return mix(MusicUi.text(), WaveColors.get().tab);
             } else if (key == Theme.key_glass_targetMainTabs) {
-                return mix(MusicUi.dock() | 0xFF000000, WAVE);
+                return mix(MusicUi.dock() | 0xFF000000, WaveColors.get().glass);
             } else if (key == Theme.key_windowBackgroundWhite) {
-                return mix(MusicUi.card(), WAVE);
+                return mix(MusicUi.card(), WaveColors.get().glass);
             }
             return Theme.getColor(key);
         }
 
         @Override
         public boolean isDark() {
-            return wave > 0.5f || MusicUi.isDark();
+            return wave > 0.5f ? WaveColors.get().dark : MusicUi.isDark();
         }
     }
-
-    private static final int WAVE = 0xFF5E1226;
 
     private final Colors colors;
     private final int account;
@@ -291,7 +289,7 @@ public class MusicDock extends FrameLayout {
     }
 
     /** Over the page of the wave. */
-    static int waveHeight(int account) {
+    public static int waveHeight(int account) {
         return height(true) - (MusicWave.getInstance(account).isPlaying() ? dp(PLAYER + MARGIN) : 0);
     }
 

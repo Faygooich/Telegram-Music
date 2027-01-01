@@ -20,15 +20,13 @@ import org.telegram.ui.Components.LayoutHelper;
 @SuppressLint("ViewConstructor")
 class TrackExtras extends LinearLayout {
 
-    private final int color, activeColor;
-    private final ImageView timer, words;
+    private int color, activeColor;
+    private final ImageView timer, words, share;
     private final DownloadBadge download;
 
     /** @param onReady the whole file of the track is on the phone */
     TrackExtras(Context context, TrackActions actions, int color, int activeColor, int ripple, Runnable onWords, Runnable onReady) {
         super(context);
-        this.color = color;
-        this.activeColor = activeColor;
         timer = MusicUi.button(context, R.drawable.musigram_timer, R.string.MusigramSleep, () -> MusicProfileFragment.showSleepTimer(context));
         words = MusicUi.button(context, R.drawable.musigram_lyrics, R.string.MusigramLyrics, onWords);
         // the sign itself is the button: an arrow, then a ring, then a check
@@ -40,21 +38,30 @@ class TrackExtras extends LinearLayout {
                 actions.downloadOrTell(track);
             }
         });
-        final ImageView share = MusicUi.button(context, R.drawable.musigram_share, R.string.MusigramShare, () -> {
+        share = MusicUi.button(context, R.drawable.musigram_share, R.string.MusigramShare, () -> {
             final MessageObject track = MusicUi.playing();
             if (track != null) {
                 actions.share(track);
             }
         });
-        MusicUi.tint(share, color);
         for (View view : new View[]{timer, words, download, share}) {
-            view.setBackground(Theme.createSelectorDrawable(ripple, 1));
             final FrameLayout cell = new FrameLayout(context);
             cell.addView(view, LayoutHelper.createFrame(48, 48, Gravity.CENTER));
             addView(cell, LayoutHelper.createLinear(0, 48, 1f));
         }
-        setWords(false);
+        setColors(color, activeColor, ripple);
+    }
+
+    /** @param activeColor of the signs that are on */
+    void setColors(int color, int activeColor, int ripple) {
+        this.color = color;
+        this.activeColor = activeColor;
+        MusicUi.tint(share, color);
+        setWords(words.isSelected());
         updateTimer();
+        for (View view : new View[]{timer, words, download, share}) {
+            view.setBackground(Theme.createSelectorDrawable(ripple, 1));
+        }
     }
 
     DownloadBadge getDownload() {

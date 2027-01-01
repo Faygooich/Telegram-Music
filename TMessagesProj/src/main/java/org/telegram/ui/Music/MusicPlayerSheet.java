@@ -6,8 +6,6 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -285,22 +283,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         if (!MusicUi.colorfulPlayer()) {
             return;
         }
-        final Bitmap bitmap = cover.getImageReceiver().getBitmap();
-        final int color;
-        if (bitmap == null || bitmap.isRecycled()) {
-            color = MusicUi.card();
-        } else {
-            final float[] hsv = new float[3];
-            Color.colorToHSV(AndroidUtilities.getDominantColor(bitmap), hsv);
-            if (MusicUi.isDark()) {
-                hsv[1] = Math.min(hsv[1] * 1.2f, 0.75f);
-                hsv[2] = Math.max(0.22f, Math.min(hsv[2], 0.42f));
-            } else {
-                hsv[1] = Math.min(hsv[1], 0.28f);
-                hsv[2] = 0.94f;
-            }
-            color = Color.HSVToColor(hsv);
-        }
+        final int color = MusicUi.backdropOf(cover.getImageReceiver().getBitmap());
         if (color == backdropTarget) {
             return;
         }
@@ -313,7 +296,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
         backdropAnimator.setDuration(350);
         backdropAnimator.addUpdateListener(animation -> {
             backdropColor = ColorUtils.blendARGB(start, color, (float) animation.getAnimatedValue());
-            backdrop.setColors(new int[]{backdropColor, ColorUtils.blendARGB(backdropColor, MusicUi.card(), 0.55f), MusicUi.card()});
+            backdrop.setColors(MusicUi.backdropColors(backdropColor));
         });
         backdropAnimator.start();
     }

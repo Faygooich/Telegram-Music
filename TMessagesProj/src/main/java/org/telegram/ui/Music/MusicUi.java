@@ -9,6 +9,7 @@ import android.animation.PropertyValuesHolder;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -493,6 +494,39 @@ public final class MusicUi {
 
     static void setColorfulPlayer(boolean colorful) {
         lookPrefs().edit().putBoolean("colorful", colorful).apply();
+    }
+
+    /** The sea of the wave: in the accent color, in the color of the app with a little of the accent, or none. */
+    static final int WAVE_BRIGHT = 0, WAVE_PALE = 1, WAVE_OFF = 2;
+
+    static int waveLook() {
+        return lookPrefs().getInt("wave", WAVE_BRIGHT);
+    }
+
+    static void setWaveLook(int look) {
+        lookPrefs().edit().putInt("wave", look).apply();
+    }
+
+    /** What a player in the color of the cover has behind it, the color of a card without a cover. */
+    static int backdropOf(@Nullable Bitmap cover) {
+        if (cover == null || cover.isRecycled()) {
+            return card();
+        }
+        final float[] hsv = new float[3];
+        Color.colorToHSV(AndroidUtilities.getDominantColor(cover), hsv);
+        if (isDark()) {
+            hsv[1] = Math.min(hsv[1] * 1.2f, 0.75f);
+            hsv[2] = Math.max(0.22f, Math.min(hsv[2], 0.42f));
+        } else {
+            hsv[1] = Math.min(hsv[1], 0.28f);
+            hsv[2] = 0.94f;
+        }
+        return Color.HSVToColor(hsv);
+    }
+
+    /** The color of the cover goes over to the one of a card, where the buttons are. */
+    static int[] backdropColors(int top) {
+        return new int[]{top, ColorUtils.blendARGB(top, card(), 0.55f), card()};
     }
 
     /** Round corners of a square cover with the side of this many dp, in pixels. */

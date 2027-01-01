@@ -43,16 +43,9 @@ final class TrackActions {
     private final BaseFragment fragment;
     private final int account;
     private final BulletinFactory bulletins;
-    private final boolean onTop;
 
     /** @param bulletins where the short answers are shown */
     TrackActions(BaseFragment fragment, BulletinFactory bulletins) {
-        this(fragment, bulletins, false);
-    }
-
-    /** @param onTop the answers come from above, when the bottom of the screen has buttons */
-    TrackActions(BaseFragment fragment, BulletinFactory bulletins, boolean onTop) {
-        this.onTop = onTop;
         this.fragment = fragment;
         this.account = fragment.getCurrentAccount();
         this.bulletins = bulletins;
@@ -63,7 +56,7 @@ final class TrackActions {
     }
 
     void say(int icon, CharSequence text) {
-        bulletins.createSimpleBulletin(icon, text).show(onTop);
+        bulletins.createSimpleBulletin(icon, text).show();
     }
 
     /** A track that lives on Telegram and not only on this phone. */
@@ -135,7 +128,7 @@ final class TrackActions {
     void dislike(MessageObject track) {
         final MusicWave wave = MusicWave.getInstance(account);
         final Runnable undo = wave.dislike(track);
-        bulletins.createUndoBulletin(getString(R.string.MusigramWaveDisliked), undo, () -> askArtist(track)).show(onTop);
+        bulletins.createUndoBulletin(getString(R.string.MusigramWaveDisliked), undo, () -> askArtist(track)).show();
     }
 
     private void askArtist(MessageObject track) {
@@ -152,8 +145,8 @@ final class TrackActions {
         final boolean again = wave.countDisliked(track) > MusicWave.DISLIKES;
         bulletins.createSimpleBulletin(R.raw.ic_ban, formatString(again ? R.string.MusigramWaveAskArtistAgain : R.string.MusigramWaveAskArtist, artist), getString(R.string.MusigramWaveArtistButton), () -> {
             final Runnable undo = wave.excludeArtist(artist);
-            bulletins.createUndoBulletin(formatString(R.string.MusigramWaveArtistOff, artist), undo, () -> {}).show(onTop);
-        }).show(onTop);
+            bulletins.createUndoBulletin(formatString(R.string.MusigramWaveArtistOff, artist), undo, () -> {}).show();
+        }).show();
     }
 
     /** For a similar channel: it is not among the sources, and has no menu of its own. */
@@ -161,7 +154,7 @@ final class TrackActions {
         final MusicWave wave = MusicWave.getInstance(account);
         final long channel = track.getDialogId();
         wave.setExcluded(channel, true);
-        bulletins.createUndoBulletin(getString(R.string.MusigramWaveDisliked), () -> wave.setExcluded(channel, false), () -> {}).show(onTop);
+        bulletins.createUndoBulletin(getString(R.string.MusigramWaveDisliked), () -> wave.setExcluded(channel, false), () -> {}).show();
     }
 
     void allowInWave(MessageObject track) {

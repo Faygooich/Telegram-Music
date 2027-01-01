@@ -159,6 +159,9 @@
     <string name="MusigramShapeSquare">Квадратная</string>
     <string name="MusigramShapeCircle">Круглая</string>
     <string name="MusigramColorfulPlayer">Плеер в цвет обложки</string>
+    <string name="MusigramWaveLook">Вид волны</string>
+    <string name="MusigramWaveBright">Яркая</string>
+    <string name="MusigramWavePale">Блёклая</string>
     <string name="MusigramGlass">Стеклянная панель</string>
     <string name="MusigramArchive">Скрытые плейлисты</string>
     <string name="MusigramArchiveInfo">Скрытые плейлисты не попадают в «Вперемешку». Смахни плейлист влево, чтобы вернуть его</string>
@@ -288,7 +291,7 @@
     <string name="MusigramUpdateAbout">Поставь поверх этой: вход и настройки останутся</string>
     <string name="MusigramTabWave">Волна</string>
     <string name="MusigramWave">Моя волна</string>
-    <string name="MusigramWaveUsual">Обычный</string>
+    <string name="MusigramWaveUsual">Классика</string>
     <string name="MusigramWaveFavorite">Любимое</string>
     <string name="MusigramWaveForgotten">Забытое</string>
     <string name="MusigramWaveUnknown">Незнакомое</string>

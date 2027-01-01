@@ -94,7 +94,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         Bulletin.addDelegate(this, new Bulletin.Delegate() {
             @Override
             public int getBottomOffset(int tag) {
-                return insetBottom + MusicUi.dockHeight(true, tabsCollapsed);
+                // the page of the wave has no small player while the wave plays
+                return insetBottom + (getCurrentVisibleFragment() instanceof MusicWaveFragment ? MusicDock.waveHeight(currentAccount) : MusicUi.dockHeight(true, tabsCollapsed));
             }
 
             @Override
