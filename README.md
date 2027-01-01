@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="Musigram" width="100%">
+  <img src="docs/banner.ru.svg" alt="Musigram" width="100%">
 </p>
 
 <p align="center">
