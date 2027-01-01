@@ -643,7 +643,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         keepQueue = false;
         if (!start) {
             final ArrayList<MessageObject> tracks = player.getQueue(), upNext = player.getUpNext();
-            if (signal.offline && !upNext.isEmpty() && !upNext.get(0).mediaExists) {
+            if (signal.offline && !upNext.isEmpty() && !MusicOffline.isOnPhone(upNext.get(0))) {
                 signal.keepNext = false;
             }
             final int current = tracks.size() - upNext.size();

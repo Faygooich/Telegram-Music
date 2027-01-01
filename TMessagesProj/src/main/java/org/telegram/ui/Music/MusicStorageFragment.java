@@ -367,12 +367,15 @@ public class MusicStorageFragment extends MusicFragment {
             })));
     }
 
-    private static void remove(ArrayList<File> files, Runnable done) {
+    private void remove(ArrayList<File> files, Runnable done) {
         TrackDownload.onFiles(() -> {
             for (File file : files) {
                 file.delete();
             }
-            AndroidUtilities.runOnUIThread(done);
+            AndroidUtilities.runOnUIThread(() -> {
+                MusicController.getInstance(currentAccount).checkFiles();
+                done.run();
+            });
         });
     }
 }

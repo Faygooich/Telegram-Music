@@ -109,6 +109,7 @@
     <string name="MusigramNoTelegram">Telegram не установлен</string>
     <string name="MusigramPlay">Играть</string>
     <string name="MusigramPause">Пауза</string>
+    <string name="MusigramNextOffline">Без сети играет только скачанное, а других скачанных треков в очереди нет</string>
     <string name="MusigramNextTrack">Следующий трек</string>
     <string name="MusigramPrevTrack">Предыдущий трек</string>
     <string name="MusigramRepeat">Повтор</string>

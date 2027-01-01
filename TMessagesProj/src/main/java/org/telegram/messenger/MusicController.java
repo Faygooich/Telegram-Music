@@ -145,6 +145,7 @@ public class MusicController extends BaseController implements NotificationCente
             center.addObserver(this, NotificationCenter.musicListLoaded);
             center.addObserver(this, NotificationCenter.musicIdsLoaded);
             center.addObserver(this, NotificationCenter.messagePlayingDidStart);
+            center.addObserver(this, NotificationCenter.fileLoaded);
         });
     }
 
@@ -166,7 +167,29 @@ public class MusicController extends BaseController implements NotificationCente
         } else if (id == NotificationCenter.messagePlayingDidStart) {
             getPreviousTrack(); // takes down what played before
             checkQueueEnd();
+        } else if (id == NotificationCenter.fileLoaded) {
+            MusicOffline.onLoaded(library, (String) args[0]);
+            MusicOffline.onLoaded(liked.tracks, (String) args[0]);
         }
+    }
+
+    /** Files were deleted past the tracks: they look for theirs again. */
+    public void checkFiles() {
+        final ArrayList<MessageObject> tracks = getKnownTracks();
+        Utilities.globalQueue.postRunnable(() -> {
+            final MusicStorage.Phone phone = new MusicStorage.Phone();
+            final ArrayList<MessageObject> gone = new ArrayList<>();
+            for (MessageObject track : tracks) {
+                if (track.mediaExists && !phone.has(track)) {
+                    gone.add(track);
+                }
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                for (MessageObject track : gone) {
+                    track.mediaExists = false;
+                }
+            });
+        });
     }
 
     public MusicAlbums albums() {

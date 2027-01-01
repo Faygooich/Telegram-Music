@@ -70,6 +70,7 @@ import android.view.WindowManager;
 import android.webkit.MimeTypeMap;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.exifinterface.media.ExifInterface;
@@ -1429,7 +1430,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             return;
         }
         final MessageObject next = getNextAfterEnd();
-        if (next == null || !next.isMusic() || !next.mediaExists && !SharedConfig.streamMedia
+        if (next == null || !next.isMusic() || !MusicOffline.isOnPhone(next) && !SharedConfig.streamMedia
             || left > MusicCrossfade.overlap(seconds, (long) (duration / speed), (long) (next.getDuration() * 1000))) {
             return;
         }
@@ -2085,6 +2086,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.fileLoaded || id == NotificationCenter.httpFileDidLoad) {
             String fileName = (String) args[0];
+            MusicOffline.onLoaded(playlist, fileName);
             if (playingMessageObject != null && playingMessageObject.currentAccount == account) {
                 String file = FileLoader.getAttachFileName(playingMessageObject.getDocument());
                 if (file.equals(fileName)) {
@@ -3547,7 +3549,13 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             return;
         }
 
+        final int current = currentPlaylistNum;
         boolean last = traversePlaylist(currentPlayList, isPlaylistOrderReversed() ? +1 : -1);
+        if (!byStop && isOffline() && currentPlaylistNum == current && currentPlayList.size() > 1) {
+            // there is nothing to go to: starting the same track again would look like a mistake
+            Toast.makeText(ApplicationLoader.applicationContext, LocaleController.getString(R.string.MusigramNextOffline), Toast.LENGTH_LONG).show();
+            return;
+        }
         if (last && byStop && SharedConfig.repeatMode == 0 && !forceLoopCurrentPlaylist) {
             if (audioPlayer != null || videoPlayer != null) {
                 dropFadingPlayer();
@@ -3648,38 +3656,16 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return currentSavedMusicList != null ? !SharedConfig.playOrderReversed : SharedConfig.playOrderReversed;
     }
 
+    private static boolean isOffline() {
+        return ConnectionsManager.getInstance(UserConfig.selectedAccount).getConnectionState() == ConnectionsManager.ConnectionStateWaitingForNetwork;
+    }
+
+    /** @return the queue has begun again */
     private boolean traversePlaylist(ArrayList<MessageObject> playlist, int direction) {
-        boolean last = false;
-        final int wasCurrentPlaylistNum = currentPlaylistNum;
-        int connectionState = ConnectionsManager.getInstance(UserConfig.selectedAccount).getConnectionState();
-        boolean offline = connectionState == ConnectionsManager.ConnectionStateWaitingForNetwork;
-        currentPlaylistNum += direction;
-        if (offline) {
-            while (currentPlaylistNum < playlist.size() && currentPlaylistNum >= 0) {
-                MessageObject audio = playlist.get(currentPlaylistNum);
-                if (audio != null && audio.mediaExists) {
-                    break;
-                }
-                currentPlaylistNum += direction;
-            }
-        }
-        if (currentPlaylistNum >= playlist.size() || currentPlaylistNum < 0) {
-            currentPlaylistNum = currentPlaylistNum >= playlist.size() ? 0 : playlist.size() - 1;
-            if (offline) {
-                while (currentPlaylistNum >= 0 && currentPlaylistNum < playlist.size() && (direction > 0 ? currentPlaylistNum <= wasCurrentPlaylistNum : currentPlaylistNum >= wasCurrentPlaylistNum)) {
-                    MessageObject audio = playlist.get(currentPlaylistNum);
-                    if (audio != null && audio.mediaExists) {
-                        break;
-                    }
-                    currentPlaylistNum += direction;
-                }
-                if (currentPlaylistNum >= playlist.size() || currentPlaylistNum < 0) {
-                    currentPlaylistNum = currentPlaylistNum >= playlist.size() ? 0 : playlist.size() - 1;
-                }
-            }
-            last = true;
-        }
-        return last;
+        final int current = currentPlaylistNum;
+        final boolean offline = isOffline();
+        currentPlaylistNum = MusicOffline.next(playlist.size(), current, direction, index -> !offline || MusicOffline.isOnPhone(playlist.get(index)));
+        return direction > 0 ? currentPlaylistNum <= current : currentPlaylistNum >= current;
     }
 
     protected void checkIsNextMediaFileDownloaded() {

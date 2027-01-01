@@ -109,6 +109,7 @@
     <string name="MusigramNoTelegram">Telegram isn’t installed</string>
     <string name="MusigramPlay">Play</string>
     <string name="MusigramPause">Pause</string>
+    <string name="MusigramNextOffline">Only downloaded music plays offline, and there are no other downloaded tracks in the queue</string>
     <string name="MusigramNextTrack">Next track</string>
     <string name="MusigramPrevTrack">Previous track</string>
     <string name="MusigramRepeat">Repeat</string>
