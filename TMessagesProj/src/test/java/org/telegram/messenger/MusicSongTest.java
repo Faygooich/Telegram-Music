@@ -21,6 +21,25 @@ public class MusicSongTest {
     }
 
     @Test
+    public void alteredVersions() {
+        final String[][] altered = {
+            {"Artist", "Song (sped up)"}, {"Artist", "Song [Sped-Up Version]"}, {"Artist", "Song (speed up)"}, {"Artist", "Song - slowed"}, {"Artist", "Song (Slowed + Reverb)"},
+            {"Artist", "Song slowed + reverb"}, {"Artist", "Song – Nightcore"}, {"Artist", "Song (super slowed)"}, {"Artist", "Song_sped_up.mp3"}, {"Artist", "Artist - Song sped up"},
+            {"Artist", "Song (Daycore)"}, {"Артист", "Песня (ускоренная версия)"}, {"Артист", "Песня замедленная"}, {"Nightcore Lab", "Song"}, {"Zen", "Nightcore - Song"}, {null, "Artist - Song (slowed)"}
+        };
+        for (String[] tags : altered) {
+            assertTrue(tags[0] + " / " + tags[1], new MusicSong(tags[0], tags[1], 200, 0).altered);
+        }
+        final String[][] plain = {
+            {"Artist", "Song"}, {"Artist", "Speed Up"}, {"Artist", "Artist - Speed Up"}, {null, "Artist - Speed Up"}, {"Artist", "Slowed"}, {"Slowed", "Song"}, {"Artist", "Slowed Down Heart"},
+            {"Artist", "Nightcore"}, {"Artist", "Speed"}, {"Artist", "Need for Speed (Up)"}, {"Artist", "Song (Remix)"}, {"Artist", "Sped up my life"}, {null, null}, {"", ""}
+        };
+        for (String[] tags : plain) {
+            assertFalse(tags[0] + " / " + tags[1], new MusicSong(tags[0], tags[1], 200, 0).altered);
+        }
+    }
+
+    @Test
     public void copiesAreOneSong() {
         same("Кино", "Группа крови", "КИНО", "Группа Крови ");
         same("Кино", "Звезда по имени Солнце", "Кино", "Звезда по имени Солнце (Official Video) [320 kbps]");

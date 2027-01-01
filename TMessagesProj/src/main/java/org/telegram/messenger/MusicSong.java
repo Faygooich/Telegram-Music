@@ -28,12 +28,15 @@ public final class MusicSong {
     public final long documentId;
     /** What the search looks in. */
     public final String text;
+    /** Sped up or slowed down, as far as the tags tell it. */
+    final boolean altered;
 
     public MusicSong(String artist, String title, double duration, long documentId) {
         this.key = keyOf(artist, title);
         this.duration = (int) Math.round(duration);
         this.documentId = documentId;
         this.text = searchable((artist == null ? "" : artist) + " " + (title == null ? "" : title));
+        this.altered = isAltered(artist, title, text);
     }
 
     /** Kept with the track: it is asked for every time a list is built. */
@@ -149,6 +152,10 @@ public final class MusicSong {
         "unknown", "unknown artist", "artist", "various artists", "va", "no artist", "неизвестен", "неизвестный", "неизвестный исполнитель", "неизвестный артист", "исполнитель"
     ));
     private static final HashSet<String> GUESTS = new HashSet<>(Arrays.asList("feat", "ft", "featuring", "prod"));
+    /** Versions made by changing the speed; "sped up" and "speed up" are told apart from other words in {@link #alteredAt}. */
+    private static final HashSet<String> ALTERED = new HashSet<>(Arrays.asList("slowed", "nightcore", "daycore", "ускоренная", "замедленная"));
+    /** What may stand after them: "slowed + reverb", "ускоренная версия". */
+    private static final HashSet<String> ALTERED_ENDS = new HashSet<>(Arrays.asList("and", "n", "reverb", "version", "версия"));
     private static final String[] EXTENSIONS = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav", ".aac", ".wma"};
     private static final String[] SITES = {".ru", ".com", ".net", ".org", ".me", ".cc", ".info", ".su", ".рф"};
 
@@ -175,6 +182,62 @@ public final class MusicSong {
             return null;
         }
         return who + "\n" + join(what);
+    }
+
+    /**
+     * The name of such a version is in brackets, or it ends the title or a part of it after a dash; the name of an artist
+     * tells only "nightcore". A song that is just called so is not one.
+     */
+    private static boolean isAltered(String rawArtist, String rawTitle, String text) {
+        if (!text.contains("sped") && !text.contains("speed") && !text.contains("slowed") && !text.contains("nightcore") && !text.contains("daycore")
+            && !text.contains("ускоренная") && !text.contains("замедленная")) {
+            return false; // nearly all songs
+        }
+        final String artist = clean(rawArtist), title = withoutNumber(clean(rawTitle));
+        if (words(artist).contains("nightcore")) {
+            return true;
+        }
+        boolean named = false;
+        int start = 0;
+        char opened = ' ';
+        for (int i = 0; i <= title.length(); i++) {
+            final boolean end = i == title.length();
+            final char c = end ? ' ' : title.charAt(i);
+            final boolean open = c == '(' || c == '[' || c == '{', close = c == ')' || c == ']' || c == '}';
+            final boolean dash = !end && title.startsWith(" - ", i);
+            if (!end && !open && !close && !dash) {
+                continue;
+            }
+            final String raw = title.substring(start, i);
+            final ArrayList<String> part = words(raw);
+            if (dash && !named) {
+                if (part.contains("nightcore")) {
+                    return true; // "Nightcore - Title"
+                }
+                if (words(artist).isEmpty() || primary(raw).equals(primary(artist))) {
+                    part.clear(); // "Artist - Title": the title only begins here
+                }
+            }
+            for (int j = 0; j < part.size(); j++) {
+                final int after = alteredAt(part, j);
+                if (after > j && (opened == '(' || (named || j > 0) && ALTERED_ENDS.containsAll(part.subList(after, part.size())))) {
+                    return true;
+                }
+            }
+            named |= !part.isEmpty();
+            opened = open ? '(' : ' ';
+            start = i + 1;
+        }
+        return false;
+    }
+
+    /** @return where the name of a changed version that begins here ends, the same place when there is none */
+    private static int alteredAt(ArrayList<String> words, int at) {
+        final String word = words.get(at);
+        if (ALTERED.contains(word)) {
+            return at + 1;
+        }
+        return (word.equals("sped") || word.equals("speed")) && at + 1 < words.size() && words.get(at + 1).equals("up") ? at + 2 : at;
     }
 
     /** Lower case, plain dashes and spaces, no extension of a file, no links and names of channels. */

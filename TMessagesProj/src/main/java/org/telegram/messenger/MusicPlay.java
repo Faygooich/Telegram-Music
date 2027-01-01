@@ -37,6 +37,14 @@ class MusicPlay {
         failed = true;
     }
 
+    /** What starts so soon after an action is the answer to it, milliseconds. */
+    private static final long ANSWER = 1_000;
+
+    /** Nobody is near to hear a track that starts. @param chosen the user has just asked for it @param silent milliseconds since the user did anything */
+    static boolean isInBackground(boolean chosen, boolean sleepTimer, long silent, WaveWeights weights) {
+        return !chosen && silent > ANSWER && (sleepTimer || silent >= weights.backgroundAfter);
+    }
+
     /** @param skipping the user asked for the next track, and not for a certain other one */
     int endOnLeaving(boolean skipping) {
         return skipping && !failed ? MusicJournal.END_SKIPPED : MusicJournal.END_LEFT;

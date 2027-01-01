@@ -17,6 +17,7 @@ import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicReserve;
 import org.telegram.messenger.MusicSimilar;
 import org.telegram.messenger.MusicStorage;
 import org.telegram.messenger.R;
@@ -58,7 +59,7 @@ public class MusicStorageFragment extends MusicFragment {
         final ArrayList<MessageObject> music = new ArrayList<>();
         /** By the id of the document, 0 for what is not on the phone. */
         final HashMap<Long, Long> sizes = new HashMap<>();
-        long musicSize, otherSize, coversSize;
+        long musicSize, otherSize, coversSize, reserveSize;
         final ArrayList<File> other = new ArrayList<>(), covers = new ArrayList<>(), pictures = new ArrayList<>();
     }
 
@@ -135,6 +136,7 @@ public class MusicStorageFragment extends MusicFragment {
         }
         loading = true;
         final Contents found = new Contents();
+        found.reserveSize = MusicReserve.getInstance(currentAccount).getSize();
         final ArrayList<MusicController.Source> sources = music().getSources(MusicController.FILTER_ALL);
         sources.addAll(music().getArchivedSources());
         final ArrayList<Place> places = new ArrayList<>();
@@ -160,9 +162,13 @@ public class MusicStorageFragment extends MusicFragment {
     }
 
     private static void lookThrough(Contents found, ArrayList<Place> places, ArrayList<MessageObject> tracks) {
-        final HashSet<String> known = new HashSet<>();
+        final HashSet<String> known = new HashSet<>(MusicReserve.getPaths());
         for (MessageObject track : tracks) {
             if (!TrackActions.isOnServer(track) || found.sizes.containsKey(track.getDocument().id)) {
+                continue;
+            }
+            if (MusicReserve.has(track)) {
+                found.sizes.put(track.getDocument().id, 0L); // has a line of its own
                 continue;
             }
             final File file = TrackDownload.fileOf(track);
@@ -258,12 +264,15 @@ public class MusicStorageFragment extends MusicFragment {
     }
 
     private void addMusic(ArrayList<MusicListView.Item> items) {
-        if (contents.music.isEmpty() && contents.other.isEmpty()) {
+        if (contents.music.isEmpty() && contents.other.isEmpty() && contents.reserveSize == 0) {
             items.add(MusicListView.Item.text(getString(R.string.MusigramStorageEmpty)));
             return;
         }
         if (!contents.music.isEmpty()) {
             items.add(clearItem(1, R.string.MusigramStorageClearMusic, contents.musicSize, this::askClearMusic));
+        }
+        if (contents.reserveSize != 0) {
+            items.add(clearItem(1, R.string.MusigramReserve, contents.reserveSize, this::askClearReserve));
         }
         if (!contents.other.isEmpty()) {
             items.add(clearItem(1, R.string.MusigramStorageOther, contents.otherSize, this::askClearOther));
@@ -337,6 +346,11 @@ public class MusicStorageFragment extends MusicFragment {
         final ArrayList<MessageObject> tracks = contents.music;
         AlbumMenu.ask(this, getString(R.string.MusigramStorageRemoveTitle), getString(R.string.MusigramStorageRemoveAllText), getString(R.string.MusigramJournalClearButton), () ->
             PlaylistDownload.removeFiles(currentAccount, tracks, () -> {}));
+    }
+
+    private void askClearReserve() {
+        AlbumMenu.ask(this, getString(R.string.MusigramReserveTitle), getString(R.string.MusigramReserveText), getString(R.string.MusigramJournalClearButton), () ->
+            MusicReserve.getInstance(currentAccount).clear());
     }
 
     private void askClearOther() {

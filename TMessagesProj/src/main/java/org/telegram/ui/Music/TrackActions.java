@@ -25,6 +25,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MusicAlbums;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicReserve;
 import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -202,6 +203,18 @@ final class TrackActions {
             music().albums().removeTrack(track, done -> say(done ? R.raw.ic_delete : R.raw.error, getString(done ? R.string.MusigramTrackRemoved : R.string.MusigramFailed))));
     }
 
+    /* the wave from something */
+
+    void startWaveFrom(MessageObject track, boolean artist) {
+        final MusicWave wave = MusicWave.getInstance(account);
+        final Runnable nothing = () -> say(R.raw.error, getString(R.string.MusigramWaveFromNothing));
+        if (artist) {
+            wave.startFromArtist(track, nothing);
+        } else {
+            wave.startFromTrack(track, nothing);
+        }
+    }
+
     void openArtist(MessageObject track) {
         fragment.presentFragment(MusicSearchFragment.ofQuery(MusicUi.artist(track)));
     }
@@ -209,12 +222,14 @@ final class TrackActions {
     /* files */
 
     void download(MessageObject track) {
+        MusicReserve.give(track);
         FileLoader.getInstance(track.currentAccount).loadFile(track.getDocument(), track, FileLoader.PRIORITY_HIGH, 0);
         say(R.raw.contact_check, getString(R.string.MusigramDownloading));
     }
 
     /** The button of the player: starts the download, or tells how it stands. */
     void downloadOrTell(MessageObject track) {
+        MusicReserve.give(track);
         TrackDownload.check(track, ready -> {
             if (ready) {
                 say(R.raw.contact_check, getString(R.string.MusigramOnPhone));

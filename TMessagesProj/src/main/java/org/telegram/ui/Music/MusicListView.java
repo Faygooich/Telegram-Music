@@ -50,7 +50,7 @@ import java.util.ArrayList;
 @SuppressLint("ViewConstructor")
 class MusicListView extends RecyclerListView {
 
-    static final int TRACK = 0, SOURCE = 1, HEADER = 2, MIX = 3, CHIPS = 4, SETTING = 5, TEXT = 6, SPACE = 7, LOADING = 8, CUSTOM = 9, ARCHIVE = 10, FILLER = 11, ALBUM = 12;
+    static final int TRACK = 0, SOURCE = 1, HEADER = 2, MIX = 3, CHIPS = 4, SETTING = 5, TEXT = 6, SPACE = 7, LOADING = 8, CUSTOM = 9, ARCHIVE = 10, FILLER = 11, ALBUM = 12, NOTE = 13;
 
     /** A long press on a row, with the place of the finger in it. */
     interface Hold {
@@ -157,6 +157,13 @@ class MusicListView extends RecyclerListView {
 
         static Item text(CharSequence text) {
             final Item item = new Item(TEXT, 0);
+            item.text = text;
+            return item;
+        }
+
+        /** A short explanation right under the card that it is about. */
+        static Item note(CharSequence text) {
+            final Item item = new Item(NOTE, 0);
             item.text = text;
             return item;
         }
@@ -842,6 +849,15 @@ class MusicListView extends RecyclerListView {
                     view = text;
                     break;
                 }
+                case NOTE: {
+                    final TextView text = MusicUi.label(context, 13, false);
+                    text.setSingleLine(false);
+                    text.setEllipsize(null);
+                    text.setLineSpacing(dp(2), 1f);
+                    text.setPadding(dp(28), dp(8), dp(28), dp(20));
+                    view = text;
+                    break;
+                }
                 case SPACE:
                     view = new View(context);
                     break;
@@ -899,6 +915,7 @@ class MusicListView extends RecyclerListView {
                     ((SettingCell) view).set(item);
                     break;
                 case TEXT:
+                case NOTE:
                     ((TextView) view).setTextColor(MusicUi.gray());
                     ((TextView) view).setText(item.text);
                     break;

@@ -204,6 +204,7 @@ public class MusicController extends BaseController implements NotificationCente
             playlistChanges.clear();
             forgetPlayed(currentAccount);
             MusicSimilar.getInstance(currentAccount).cleanup();
+            MusicReserve.getInstance(currentAccount).cleanup();
             MusicWave.getInstance(currentAccount).cleanup();
             started = ready = loading = loadedOnce = catchingUp = wanted = false;
             state = new MusicDatabase.State();
@@ -566,6 +567,9 @@ public class MusicController extends BaseController implements NotificationCente
             } else {
                 MediaController.getInstance().removeFromQueue(currentAccount, dialogId);
             }
+        }
+        if (archive) {
+            MusicWave.getInstance(currentAccount).renewContinuation();
         }
         saveLibrary();
         notifyChanged();
@@ -2217,7 +2221,15 @@ public class MusicController extends BaseController implements NotificationCente
                 queueOffsetId = tracks.get(tracks.size() - 1).getId();
                 MediaController.getInstance().appendToQueue(tracks);
             }
+            MusicWave.getInstance(queueAccount).checkContinuation();
         });
+    }
+
+    /** What plays is a playlist, a channel, an artist, an album or a mix, and not one track, and no more of it is being loaded. */
+    static boolean isWholePlaylist() {
+        final String key = playingKey;
+        return key != null && !queueLoading && MediaController.getInstance().isMusicQueue() && MediaController.getInstance().getQueue().size() > 1
+            && (key.startsWith("source") && !key.endsWith("_" + LOCAL_ID) || key.startsWith("mix") || key.startsWith("album") || key.startsWith("profile"));
     }
 
     /* what has been played */
@@ -2516,6 +2528,7 @@ public class MusicController extends BaseController implements NotificationCente
             notifyChanged();
             if (last) {
                 MusicSimilar.getInstance(currentAccount).load();
+                MusicReserve.getInstance(currentAccount).load();
             }
             if (last) {
                 if (!unsaved.isEmpty()) {

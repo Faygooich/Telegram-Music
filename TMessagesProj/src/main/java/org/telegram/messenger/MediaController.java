@@ -1382,6 +1382,39 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private long crossfadeElapsed, crossfadeLastStep;
     private final Runnable crossfadeRunnable = this::stepCrossfade;
 
+    /* Musigram: silence at the ends of the tracks */
+
+    private MusicSoundProcessor soundProcessor;
+    /** What is left out at the start and at the end of the track that plays, milliseconds. */
+    private long[] trims = new long[2];
+    /** The same at the end of {@link #fadingPlayer}. */
+    private long fadingTrim;
+
+    private long trimOfEnd() {
+        return MusicSound.isSkipSilenceOn() ? trims[1] : 0;
+    }
+
+    /** Called while a track plays: only silence is left of it, and there is another one to play. */
+    private void checkSilentEnd(MessageObject messageObject, long progress, long duration) {
+        final long trim = trimOfEnd();
+        if (trim == 0 || duration <= 0 || progress < duration - trim || messageObject != playingMessageObject || audioPlayer == null || isPaused || fadingPlayer != null
+            || !messageObject.isMusic() || savedMusicPlaylistState != null || CastSync.isActive() || !audioPlayer.isPlaying() || getNextAfterEnd() == null) {
+            return;
+        }
+        final String savedPosition = shouldSavePositionForCurrentAudio;
+        MusicJournal.onSilence(trims[0] + trim);
+        messageObject.audioProgress = 1f;
+        playNextMessageWithoutOrder(true);
+        forgetSavedPosition(savedPosition);
+    }
+
+    /** A long track is played to the end: the next time it starts from the beginning. */
+    private static void forgetSavedPosition(String name) {
+        if (name != null) {
+            Utilities.globalQueue.postRunnable(() -> ApplicationLoader.applicationContext.getSharedPreferences("media_saved_pos", Activity.MODE_PRIVATE).edit().remove(name).commit());
+        }
+    }
+
     /** Called while a track plays: starts the next one when only the overlap is left. */
     private void checkCrossfade(MessageObject messageObject, long progress, long duration) {
         final int seconds = MusicCrossfade.getSeconds();
@@ -1421,16 +1454,16 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
     private void startCrossfade() {
         final String savedPosition = shouldSavePositionForCurrentAudio;
+        final long trim = trimOfEnd();
+        MusicJournal.onSilence(trims[0] + trim);
         crossfadeStarting = true;
         try {
             playNextMessageWithoutOrder(true);
         } finally {
             crossfadeStarting = false;
         }
-        if (savedPosition != null) {
-            // a long track is played to the end: the next time it starts from the beginning
-            Utilities.globalQueue.postRunnable(() -> ApplicationLoader.applicationContext.getSharedPreferences("media_saved_pos", Activity.MODE_PRIVATE).edit().remove(savedPosition).commit());
-        }
+        fadingTrim = trim;
+        forgetSavedPosition(savedPosition);
         if (fadingPlayer == null || audioPlayer == null) {
             dropFadingPlayer();
             setPlayerVolume();
@@ -1452,7 +1485,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 long left = 0;
                 if (!ended) {
                     final float speed = Math.max(0.1f, fadingPlayer.player.getPlaybackParameters().speed);
-                    left = (long) ((fadingPlayer.getDuration() - fadingPlayer.getCurrentPosition()) / speed);
+                    left = (long) ((fadingPlayer.getDuration() - fadingTrim - fadingPlayer.getCurrentPosition()) / speed);
                 }
                 crossfadeLength = Math.max(CROSSFADE_MIN, left);
             } else if (ended) {
@@ -1865,7 +1898,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                     NotificationCenter.getInstance(currentPlayingMessageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingProgressDidChanged, currentPlayingMessageObject.getId(), value);
                                     if (audioPlayer != null) {
                                         MusicJournal.onProgress(currentPlayingMessageObject, progress, duration);
-                                        checkCrossfade(currentPlayingMessageObject, progress, duration);
+                                        checkCrossfade(currentPlayingMessageObject, progress, duration - trimOfEnd());
+                                        checkSilentEnd(currentPlayingMessageObject, progress, duration);
                                     }
                                 } catch (Exception e) {
                                     FileLog.e(e);
@@ -2829,6 +2863,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         try {
             if (audioPlayer != null) {
+                if (soundProcessor != null) {
+                    soundProcessor.onMoved();
+                }
                 long duration = audioPlayer.getDuration();
                 if (duration == C.TIME_UNSET) {
                     seekToProgressPending = progress;
@@ -2867,6 +2904,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 duration = audioPlayer.getDuration();
                 if (duration != C.TIME_UNSET) {
                     playingMessageObject.audioProgress = Utilities.clamp01((float) progressMs / duration);
+                }
+                if (soundProcessor != null) {
+                    soundProcessor.onMoved();
                 }
                 audioPlayer.seekTo(progressMs);
                 lastProgress = progressMs;
@@ -3158,6 +3198,28 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         playlist.addAll(tracks);
         checkIsNextMusicFileDownloaded(playingMessageObject.currentAccount);
         NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, tracks.size());
+    }
+
+    /** These tracks come after the last one, in this order even when the queue is shuffled. */
+    void continueQueue(ArrayList<MessageObject> tracks) {
+        if (!musicQueue || playingMessageObject == null) {
+            return;
+        }
+        playlist.addAll(tracks);
+        if (SharedConfig.shuffleMusic) {
+            shuffledPlaylist.addAll(tracks);
+        }
+        checkIsNextMusicFileDownloaded(playingMessageObject.currentAccount);
+        NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, tracks.size());
+    }
+
+    /** A shuffled queue stays in the order it has and is a plain one from now on. */
+    void keepQueueOrder() {
+        if (musicQueue && SharedConfig.shuffleMusic) {
+            playlist.clear();
+            playlist.addAll(shuffledPlaylist);
+            SharedConfig.setPlaybackOrderType(0);
+        }
     }
 
     /** The queue is again as it was, and plays from this track of it; not for a shuffled queue. */
@@ -4495,8 +4557,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         return Theme.getCurrentAudiVisualizerDrawable().getParentView() != null;
                     }
                 });
-                if (messageObject.isMusic()) {
-                    audioPlayer.setSoundProcessor(new MusicSoundProcessor(messageObject));
+                soundProcessor = messageObject.isMusic() ? new MusicSoundProcessor(messageObject) : null;
+                trims = messageObject.isMusic() ? MusicSound.getTrims(messageObject) : new long[2];
+                if (soundProcessor != null) {
+                    audioPlayer.setSoundProcessor(soundProcessor);
                 }
                 if (exists) {
                     if (!messageObject.mediaExists && cacheFile != file) {
@@ -4562,6 +4626,17 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 if (messageObject.forceSeekTo >= 0) {
                     messageObject.audioProgress = seekToProgressPending = messageObject.forceSeekTo;
                     messageObject.forceSeekTo = -1;
+                }
+                if (soundProcessor != null) {
+                    if (seekToProgressPending != 0 || messageObject.audioProgress != 0 || CastSync.isActive() || !MusicSound.isSkipSilenceOn()) {
+                        trims[0] = 0;
+                    }
+                    if (trims[0] != 0) {
+                        audioPlayer.seekTo(trims[0]);
+                    }
+                    if (trims[0] != 0 || seekToProgressPending != 0 || messageObject.audioProgress != 0) {
+                        soundProcessor.onMoved();
+                    }
                 }
                 if (messageObject != null && messageObject.isMusic() && messageObject.getDocument() != null && !DialogObject.isEncryptedDialog(messageObject.getDialogId())) {
                     if (reporter == null || reporter.currentAccount != messageObject.currentAccount) {

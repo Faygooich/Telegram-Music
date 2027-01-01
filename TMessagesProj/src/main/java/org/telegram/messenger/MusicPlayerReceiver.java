@@ -28,6 +28,7 @@ public class MusicPlayerReceiver extends BroadcastReceiver {
             if (keyEvent.getAction() != KeyEvent.ACTION_DOWN)
                 return;
 
+            MusicJournal.onAction();
             switch (keyEvent.getKeyCode()) {
                 case KeyEvent.KEYCODE_HEADSETHOOK:
                 case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
@@ -53,6 +54,9 @@ public class MusicPlayerReceiver extends BroadcastReceiver {
                     break;
             }
         } else {
+            if (!android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                MusicJournal.onAction();
+            }
             switch (intent.getAction()) {
                 case MusicPlayerService.NOTIFY_PLAY:
                     MediaController.getInstance().playMessage(MediaController.getInstance().getPlayingMessageObject());

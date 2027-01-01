@@ -191,11 +191,28 @@ public class MusicJournalFragment extends MusicFragment {
         if (wave < ENOUGH || metrics.all[0] < ENOUGH) {
             text.append("\n\n").append(getString(R.string.MusigramWaveMetricsFew));
         }
+        text.append("\n\n").append(getString(R.string.MusigramFormulas));
+        addFormula(text, R.string.MusigramFormulaNow, metrics.formula);
+        addFormula(text, R.string.MusigramFormulaBefore, metrics.previous);
         new AlertDialog.Builder(context)
             .setTitle(getString(R.string.MusigramWaveMetrics))
             .setMessage(text)
             .setPositiveButton(getString(R.string.OK), null)
             .create().show();
+    }
+
+    private static void addFormula(StringBuilder text, int title, MusicJournal.Formula formula) {
+        final String name = formatString(title, formula.version);
+        text.append("\n\n");
+        if (formula.all == 0) {
+            text.append(name).append(": ").append(getString(R.string.MusigramFormulaFew));
+            return;
+        }
+        text.append(formatString(R.string.MusigramWaveMetricsLine, name, formatPluralString("MusigramTracks", formula.all), Math.round(formula.heard * 100f / formula.all), Math.round(formula.early * 100f / formula.all)));
+        text.append(", ").append(formatString(R.string.MusigramWaveMetricsLikes, Math.round(formula.liked * 100f / formula.all)));
+        if (formula.all < ENOUGH) {
+            text.append(" (").append(getString(R.string.MusigramFormulaFew)).append(")");
+        }
     }
 
     private void askClear() {

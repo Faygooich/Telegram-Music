@@ -9,6 +9,8 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Outline;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -27,7 +29,7 @@ import android.widget.TextView;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
-import org.telegram.messenger.MusicSimilar;
+import org.telegram.messenger.MusicJournal;
 import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -36,6 +38,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 
@@ -64,7 +67,12 @@ public class MusicWaveFragment extends MusicFragment {
     private LyricsView lyrics;
     private boolean wordsShown;
     private ImageView more;
-    private TextView name, place;
+    private TextView name, why;
+    private ImageView usual;
+    /** The track whose heart was shown last, and how. */
+    private MessageObject heartOf;
+    private boolean heartOn;
+    private int skips;
     private Drawable repeatGlass, repeatOn;
     private float coverScale = 1f;
     private BackupImageView cover;
@@ -128,15 +136,13 @@ public class MusicWaveFragment extends MusicFragment {
         final LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(18), 0, dp(4), 0);
-        final LinearLayout names = new LinearLayout(context);
-        names.setOrientation(LinearLayout.VERTICAL);
         name = MusicUi.label(context, 24, true);
         name.setText(getString(R.string.MusigramWave));
-        names.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        place = MusicUi.label(context, 13, false);
-        names.addView(place, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 1, 0, 0));
-        bar.addView(names, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 0, 0, 12, 0));
-        tune = MusicUi.button(context, R.drawable.musigram_tune, R.string.MusigramWaveHidden, () -> navigation().presentFragment(new MusicWaveHiddenFragment()));
+        bar.addView(name, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 0, 0, 12, 0));
+        usual = MusicUi.button(context, R.drawable.musigram_close, R.string.MusigramWaveFromOff, () -> wave().clearSeed());
+        usual.setVisibility(View.GONE);
+        bar.addView(usual, LayoutHelper.createLinear(48, 48));
+        tune = MusicUi.button(context, R.drawable.musigram_tune, R.string.MusigramWaveTune, this::showTune);
         bar.addView(tune, LayoutHelper.createLinear(48, 48));
         more = MusicUi.button(context, R.drawable.musigram_more, R.string.MusigramTrackMenu, () -> withTrack(this::openTrackMenu));
         bar.addView(more, LayoutHelper.createLinear(48, 48));
@@ -198,14 +204,18 @@ public class MusicWaveFragment extends MusicFragment {
 
         title = MusicUi.label(context, 30, true);
         artist = MusicUi.label(context, 16, false);
-        for (TextView view : new TextView[]{title, artist}) {
+        why = MusicUi.label(context, 13, false);
+        for (TextView view : new TextView[]{title, artist, why}) {
             view.setGravity(Gravity.CENTER);
         }
+        why.setCompoundDrawablePadding(dp(6));
+        why.setPadding(dp(12), 0, dp(12), 0);
         page.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 38, 20, 0, 20, 0));
         page.addView(artist, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 22, 20, 2, 20, 0));
+        page.addView(why, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 28, Gravity.CENTER_HORIZONTAL, 20, 0, 20, 0));
         seek = new TrackSeekBar(context, colors.seek, colors.time);
         seek.setPadding(dp(28), 0, dp(28), 0);
-        page.addView(seek, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 8, 0, 0));
+        page.addView(seek, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 2, 0, 0));
 
         controls = new LinearLayout(context);
         controls.setGravity(Gravity.CENTER);
@@ -311,7 +321,7 @@ public class MusicWaveFragment extends MusicFragment {
         row.height = side;
         row.topMargin = dp(value ? 0 : 8);
         row.bottomMargin = dp(value ? 6 : 14);
-        ((LinearLayout.LayoutParams) seek.getLayoutParams()).topMargin = dp(value ? 2 : 8);
+        ((LinearLayout.LayoutParams) seek.getLayoutParams()).topMargin = dp(value ? 0 : 2);
         for (View view : new View[]{title, play, controls, seek}) {
             view.forceLayout();
         }
@@ -418,6 +428,7 @@ public class MusicWaveFragment extends MusicFragment {
         }
         rise(title, ease(time, 0.5f, 0.88f), ease(time, 0.5f, 0.8f), 44, 1);
         rise(artist, ease(time, 0.54f, 0.92f), ease(time, 0.54f, 0.84f), 44, 1);
+        rise(why, ease(time, 0.56f, 0.93f), ease(time, 0.56f, 0.85f), 44, 1);
         rise(seek, ease(time, 0.58f, 0.94f), ease(time, 0.58f, 0.86f), 32, 1);
         for (ImageView view : new ImageView[]{previous, following, dislike, like}) {
             final float delay = view == previous || view == following ? 0 : 0.07f;
@@ -435,6 +446,7 @@ public class MusicWaveFragment extends MusicFragment {
         final float menu = ease(time, 0.6f, 0.9f);
         rise(more, 1, menu, 0, 1);
         tune.setTranslationX(more.getWidth() * (1 - menu));
+        usual.setTranslationX(more.getWidth() * (1 - menu));
     }
 
     private static float ease(float time, float from, float to) {
@@ -473,8 +485,73 @@ public class MusicWaveFragment extends MusicFragment {
         return y;
     }
 
+    private void showTune() {
+        final MusicWave wave = wave();
+        final boolean uncounted = wave.isUncounted();
+        ItemOptions.makeOptions(navigation(), tune).setDrawScrim(false)
+            .add(R.drawable.musigram_shuffle, getString(R.string.MusigramWaveShake), () -> {
+                wave.shake();
+                sea.stir();
+                actions.say(R.raw.contact_check, getString(R.string.MusigramWaveShaken));
+            })
+            .add(uncounted ? R.drawable.musigram_wave : R.drawable.musigram_eye_off, getString(uncounted ? R.string.MusigramWaveCount : R.string.MusigramWaveUncount), () -> setUncounted(!uncounted))
+            .add(R.drawable.musigram_dislike, getString(R.string.MusigramWaveHidden), () -> navigation().presentFragment(new MusicWaveHiddenFragment()))
+            .setGravity(Gravity.RIGHT)
+            .show();
+    }
+
+    private void setUncounted(boolean uncounted) {
+        wave().setUncounted(uncounted);
+        actions.say(R.raw.contact_check, getString(uncounted ? R.string.MusigramWaveUncountedInfo : R.string.MusigramWaveCounted));
+    }
+
+    /** Why this track plays, or that it is not counted. */
+    private void updateWhy(MessageObject track) {
+        final MusicWave.Seed seed = wave().getSeed();
+        final boolean uncounted = wave().isUncounted();
+        name.setText(seed == null ? getString(R.string.MusigramWave) : formatString(R.string.MusigramWaveFrom, seed.name));
+        usual.setVisibility(seed == null ? View.GONE : View.VISIBLE);
+        MusicUi.tint(tune, uncounted ? WaveColors.get().active : WaveColors.get().text);
+        final String text = uncounted ? getString(R.string.MusigramWaveUncounted) : reasonOf(track, seed);
+        if (text != null || track != null) { // the row goes away as it is
+            why.setText(text);
+        }
+        final Drawable sign = uncounted ? why.getContext().getDrawable(R.drawable.musigram_close).mutate() : null;
+        if (sign != null) {
+            sign.setBounds(0, 0, dp(14), dp(14));
+            sign.setColorFilter(new PorterDuffColorFilter(WaveColors.get().time, PorterDuff.Mode.SRC_IN));
+        }
+        why.setCompoundDrawables(null, null, sign, null);
+        why.setContentDescription(uncounted ? getString(R.string.MusigramWaveCount) : null);
+        why.setOnClickListener(uncounted ? v -> setUncounted(false) : null);
+        why.setClickable(uncounted);
+    }
+
+    private String reasonOf(MessageObject track, MusicWave.Seed seed) {
+        switch (MusicWave.reasonOf(track)) {
+            case MusicWave.SEED:
+                return seed == null ? null : formatString(R.string.MusigramWaveFrom, seed.name);
+            case MusicWave.SIMILAR:
+                return formatString(R.string.MusigramWaveSimilar, MusicUi.peerName(track.currentAccount, track.getDialogId()));
+            case MusicWave.FRESH:
+                return getString(R.string.MusigramWaveWhyNew);
+            case MusicWave.LONG_AGO:
+                return getString(R.string.MusigramWaveWhyForgotten);
+            case MusicWave.ARTIST:
+                return getString(R.string.MusigramWaveWhyArtist);
+            case MusicWave.SESSION:
+                return getString(R.string.MusigramWaveWhySession);
+            case MusicWave.HOURS:
+                return getString(R.string.MusigramWaveWhyHours);
+            case MusicWave.LIBRARY:
+                return getString(R.string.MusigramWaveWhyLibrary);
+            default:
+                return null; // put there by the user
+        }
+    }
+
     private void startWave() {
-        wave().toggle(() -> actions.say(R.raw.error, getString(R.string.MusigramWaveNothing)));
+        wave().toggle(() -> actions.say(R.raw.error, getString(wave().isOffline() ? R.string.MusigramWaveOffline : R.string.MusigramWaveNothing)));
     }
 
     /** Keeps the cover square, in the middle and not too large. */
@@ -540,12 +617,13 @@ public class MusicWaveFragment extends MusicFragment {
         for (TextView view : new TextView[]{name, title, next}) {
             view.setTextColor(colors.text);
         }
-        place.setTextColor(colors.time);
+        why.setTextColor(colors.time);
         artist.setTextColor(colors.artist);
-        for (ImageView view : new ImageView[]{tune, more, dislike, previous, following, like}) {
+        for (ImageView view : new ImageView[]{usual, tune, more, dislike, previous, following, like}) {
             MusicUi.tint(view, colors.text);
             view.setBackground(Theme.createSelectorDrawable(colors.ripple, 1));
         }
+        MusicUi.tint(tune, wave().isUncounted() ? colors.active : colors.text);
         MusicUi.tint(queue, colors.text);
         seek.setColors(colors.seek, colors.time);
         lyrics.setColors(colors.text, colors.words);
@@ -575,11 +653,7 @@ public class MusicWaveFragment extends MusicFragment {
         }
         showPlayer(playing);
         updateSea();
-        final boolean similar = MusicSimilar.isSimilar(track);
-        place.setVisibility(similar ? View.VISIBLE : View.GONE);
-        if (similar) {
-            place.setText(formatString(R.string.MusigramWaveSimilar, MusicUi.peerName(track.currentAccount, track.getDialogId())));
-        }
+        updateWhy(track);
         play.setImageResource(running ? R.drawable.musigram_pause : R.drawable.musigram_play);
         play.setContentDescription(getString(running ? R.string.MusigramPause : R.string.MusigramPlay));
         play.setAlpha(wave.isStarting() ? 0.6f : 1f);
@@ -612,6 +686,10 @@ public class MusicWaveFragment extends MusicFragment {
             requestCover(track);
         }
         if (shown != track) {
+            if (shown != null && track != null && skips != MusicJournal.getSkips()) {
+                sea.stir();
+            }
+            skips = MusicJournal.getSkips();
             shown = track;
             if (track != null) {
                 extras.set(track);
@@ -646,6 +724,12 @@ public class MusicWaveFragment extends MusicFragment {
         final WaveColors colors = WaveColors.get();
         if (shown != null) {
             actions.showHeart(like, shown, colors.text);
+            final boolean on = MusicController.getInstance(currentAccount).isInLikeTarget(shown);
+            if (on && !heartOn && heartOf == shown) {
+                sea.splash(xOf(like) + like.getWidth() / 2f);
+            }
+            heartOn = on;
+            heartOf = shown;
         }
         if (shown == null || colors.look == MusicUi.WAVE_BRIGHT) { // the accent is not seen on the bright sea
             MusicUi.tint(like, colors.text);
@@ -724,6 +808,7 @@ public class MusicWaveFragment extends MusicFragment {
         sea = null;
         cover = null;
         shown = null;
+        heartOf = null;
     }
 
     @Override

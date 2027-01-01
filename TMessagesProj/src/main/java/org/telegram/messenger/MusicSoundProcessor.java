@@ -53,6 +53,51 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
             knownLoudness = saved[0];
             knownSeconds = saved[1];
         }
+        knownSilence = MusicSound.getSilence(key);
+    }
+
+    /* silence at the ends */
+
+    /** At the start and at the end, from the times before. */
+    private final int[] knownSilence;
+    /** Null when there is nothing to find out. */
+    private volatile MusicSilence silence;
+    private volatile boolean moved;
+
+    /** The player goes to another place of the track, or does not begin with its beginning. */
+    void onMoved() {
+        moved = true;
+        final MusicSilence current = silence;
+        if (current != null) {
+            current.onMoved();
+        }
+    }
+
+    private void listenForSilence(int frames) {
+        final MusicSilence current = silence;
+        if (current == null) {
+            return;
+        }
+        boolean quiet = true;
+        for (int i = 0, samples = frames * channels; i < samples && quiet; i++) {
+            quiet = Math.abs(block[i]) < MusicSilence.QUIET;
+        }
+        current.add(frames, quiet);
+    }
+
+    private void saveSilence() {
+        final MusicSilence current = silence;
+        silence = null;
+        if (current == null || current.start() == MusicSilence.UNKNOWN && current.end() == MusicSilence.UNKNOWN) {
+            return;
+        }
+        if (knownSilence[0] == MusicSilence.UNKNOWN) {
+            knownSilence[0] = current.start();
+        }
+        if (knownSilence[1] == MusicSilence.UNKNOWN) {
+            knownSilence[1] = current.end();
+        }
+        MusicSound.putSilence(key, knownSilence[0], knownSilence[1]);
     }
 
     @NonNull
@@ -78,6 +123,7 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
             volume = targetVolume();
             volumeFactor = toFactor(volume);
             evenVolume = MusicSound.isEvenVolumeOn();
+            silence = knownSilence[0] == MusicSilence.UNKNOWN || knownSilence[1] == MusicSilence.UNKNOWN ? new MusicSilence(sampleRate, !moved) : null;
         }
         floats = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT;
         resetMeter();
@@ -90,6 +136,7 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
     @Override
     protected void onReset() {
         saveLoudness();
+        saveSilence();
         ending = draining = false;
         sampleRate = channels = 0;
     }
@@ -108,6 +155,7 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
             for (int i = 0; i < samples; i++) {
                 block[i] = floats ? input.getFloat() : input.getShort() / 32768f;
             }
+            listenForSilence(count);
             handleBlock(count);
             limit(count, output);
             frames -= count;
@@ -140,6 +188,10 @@ public final class MusicSoundProcessor extends BaseAudioProcessor {
         if (!ending) {
             ending = true;
             draining = isActive();
+            final MusicSilence current = silence;
+            if (current != null) {
+                current.onEnd();
+            }
         }
     }
 

@@ -246,7 +246,7 @@ final class WaveChannels {
         final HashMap<Long, int[]> trials = new HashMap<>();
         final HashMap<Long, Long> result = new HashMap<>();
         for (WaveModel.Event play : plays) {
-            if (!play.similar || play.place == 0) {
+            if (!play.similar || play.place == 0 || play.uncounted) {
                 continue;
             }
             final Long rest = result.containsKey(play.place) ? result.get(play.place) : rests.get(play.place);

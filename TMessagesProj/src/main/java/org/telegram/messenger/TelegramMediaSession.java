@@ -613,6 +613,7 @@ public class TelegramMediaSession {
 
         @Override
         public void onPlay() {
+            MusicJournal.onAction();
             MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
             if (messageObject == null) {
                 if (lastSelectedDialog != 0) {
@@ -625,11 +626,13 @@ public class TelegramMediaSession {
 
         @Override
         public void onPause() {
+            MusicJournal.onAction();
             MediaController.getInstance().pauseMessage(MediaController.getInstance().getPlayingMessageObject());
         }
 
         @Override
         public void onSkipToNext() {
+            MusicJournal.onAction();
             MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
             if (playing != null && playing.isMusic()) {
                 MediaController.getInstance().playNextMessage();
@@ -638,6 +641,7 @@ public class TelegramMediaSession {
 
         @Override
         public void onSkipToPrevious() {
+            MusicJournal.onAction();
             MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
             if (playing != null && playing.isMusic()) {
                 MediaController.getInstance().playPreviousMessage();
@@ -646,11 +650,13 @@ public class TelegramMediaSession {
 
         @Override
         public void onSkipToQueueItem(long queueId) {
+            MusicJournal.onAction();
             MediaController.getInstance().playMessageAtIndex((int) queueId);
         }
 
         @Override
         public void onSeekTo(long pos) {
+            MusicJournal.onAction();
             MessageObject object = MediaController.getInstance().getPlayingMessageObject();
             if (object != null) {
                 MediaController.getInstance().seekToProgress(object, (float) (pos / 1000.0 / object.getDuration()));
@@ -659,6 +665,7 @@ public class TelegramMediaSession {
 
         @Override
         public void onSetRepeatMode(int repeatMode) {
+            MusicJournal.onAction();
             int newMode;
             switch (repeatMode) {
                 case PlaybackStateCompat.REPEAT_MODE_ONE:
@@ -679,6 +686,7 @@ public class TelegramMediaSession {
 
         @Override
         public void onSetShuffleMode(int shuffleMode) {
+            MusicJournal.onAction();
             boolean shuffle = shuffleMode == PlaybackStateCompat.SHUFFLE_MODE_ALL
                     || shuffleMode == PlaybackStateCompat.SHUFFLE_MODE_GROUP;
             if (shuffle != SharedConfig.shuffleMusic) {
@@ -710,6 +718,7 @@ public class TelegramMediaSession {
 
         @Override
         public void onPlayFromMediaId(String mediaId, Bundle extras) {
+            MusicJournal.onAction();
             if (TextUtils.isEmpty(mediaId)) return;
             String[] args = mediaId.split("_");
             if (args.length != 2) return;
@@ -744,6 +753,7 @@ public class TelegramMediaSession {
 
         @Override
         public void onPlayFromSearch(String query, Bundle extras) {
+            MusicJournal.onAction();
             if (query == null || query.length() == 0) return;
             String q = query.toLowerCase();
             for (int a = 0; a < dialogs.size(); a++) {
@@ -775,6 +785,7 @@ public class TelegramMediaSession {
 
         @Override
         public void onCustomAction(String action, Bundle extras) {
+            MusicJournal.onAction();
             if (MusicPlayerService.NOTIFY_REPEAT.equals(action)) {
                 SharedConfig.setRepeatMode((SharedConfig.repeatMode + 1) % 3);
                 updateRepeatMode();

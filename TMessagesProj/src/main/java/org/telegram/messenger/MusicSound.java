@@ -28,10 +28,10 @@ public final class MusicSound {
         {0, 0, 0, 0, 1, 3, 5, 6}
     };
 
-    private static final String KEY_EQUALIZER = "musigramEqualizer", KEY_GAINS = "musigramEqualizerGains", KEY_EVEN = "musigramEvenVolume";
+    private static final String KEY_EQUALIZER = "musigramEqualizer", KEY_GAINS = "musigramEqualizerGains", KEY_EVEN = "musigramEvenVolume", KEY_SILENCE = "musigramSkipSilence";
 
     private static boolean loaded;
-    private static volatile boolean equalizer, evenVolume;
+    private static volatile boolean equalizer, evenVolume, skipSilence;
     /** Never changed in place: the thread of the player reads it. */
     private static volatile float[] gains = new float[BANDS.length];
 
@@ -44,6 +44,7 @@ public final class MusicSound {
         final SharedPreferences prefs = MessagesController.getGlobalMainSettings();
         equalizer = prefs.getBoolean(KEY_EQUALIZER, false);
         evenVolume = prefs.getBoolean(KEY_EVEN, true);
+        skipSilence = prefs.getBoolean(KEY_SILENCE, true);
         final String[] saved = prefs.getString(KEY_GAINS, "").split(",");
         if (saved.length == BANDS.length) {
             final float[] values = new float[BANDS.length];
@@ -83,6 +84,18 @@ public final class MusicSound {
         load();
         evenVolume = on;
         MessagesController.getGlobalMainSettings().edit().putBoolean(KEY_EVEN, on).apply();
+    }
+
+    /** Silence at the ends of the tracks is left out. */
+    public static boolean isSkipSilenceOn() {
+        load();
+        return skipSilence;
+    }
+
+    public static void setSkipSilenceOn(boolean on) {
+        load();
+        skipSilence = on;
+        MessagesController.getGlobalMainSettings().edit().putBoolean(KEY_SILENCE, on).apply();
     }
 
     /** dB for every band. Not to be changed. */
@@ -159,5 +172,37 @@ public final class MusicSound {
         if (key != null) {
             loudnessPrefs().edit().putString(key, loudness + " " + seconds).apply();
         }
+    }
+
+    /* and about the silence at their ends: see {@link MusicSilence} */
+
+    private static SharedPreferences silencePrefs() {
+        return ApplicationLoader.applicationContext.getSharedPreferences("musigram_silence", Context.MODE_PRIVATE);
+    }
+
+    /** At the start and at the end, milliseconds; {@link MusicSilence#UNKNOWN} for what was not measured. */
+    static int[] getSilence(String key) {
+        final String saved = key == null ? null : silencePrefs().getString(key, null);
+        final int space = saved == null ? -1 : saved.indexOf(' ');
+        if (space > 0) {
+            try {
+                return new int[]{Integer.parseInt(saved.substring(0, space)), Integer.parseInt(saved.substring(space + 1))};
+            } catch (NumberFormatException e) {
+                FileLog.e(e);
+            }
+        }
+        return new int[]{MusicSilence.UNKNOWN, MusicSilence.UNKNOWN};
+    }
+
+    static void putSilence(String key, int start, int end) {
+        if (key != null) {
+            silencePrefs().edit().putString(key, start + " " + end).apply();
+        }
+    }
+
+    /** Milliseconds to leave out at the start and at the end of the track. */
+    static long[] getTrims(MessageObject track) {
+        final int[] silence = getSilence(loudnessKey(track));
+        return MusicSilence.trims(silence[0], silence[1], (long) (track.getDuration() * 1000));
     }
 }

@@ -57,6 +57,7 @@ final class SourceMenu {
         return PlaylistDownload.addTo(ItemOptions.makeOptions(fragment, anchor).setDrawScrim(false), fragment, source.dialogId, PlaylistDownload.WHOLE)
             .addIf(!archived, pinned ? R.drawable.msg_unpin : R.drawable.msg_pin, getString(pinned ? R.string.MusigramSourceUnpin : R.string.MusigramSourcePin), () -> pin(fragment, source, !pinned))
             .add(archived ? R.drawable.msg_unarchive : R.drawable.msg_archive, getString(archived ? R.string.MusigramFromArchive : R.string.MusigramToArchive), () -> archive(fragment, source, !archived))
+            .addIf(MusicWave.getInstance(fragment.getCurrentAccount()).canStartFrom(source), R.drawable.musigram_wave, getString(isArtist(source) ? R.string.MusigramWaveFromArtist : source.type == MusicController.TYPE_CHANNEL ? R.string.MusigramWaveFromChannel : R.string.MusigramWaveFromPlaylist), () -> startWave(fragment, source))
             .addIf(!archived && source.dialogId != MusicController.LOCAL_ID && source.dialogId != 0, excluded ? R.drawable.musigram_wave : R.drawable.musigram_dislike, getString(excluded ? R.string.MusigramWaveOn : R.string.MusigramWaveOff), () -> exclude(fragment, source, !excluded))
             .addIf(own, R.drawable.msg_edit, getString(R.string.MusigramRename), () -> rename(fragment, source))
             .addIf(own, R.drawable.filled_premium_camera, getString(covered ? R.string.MusigramChangeCover : R.string.MusigramAddCover), () -> pickCover(fragment, source))
@@ -66,6 +67,15 @@ final class SourceMenu {
 
     private static boolean isArtist(MusicController.Source source) {
         return source.type == MusicController.TYPE_ARTIST;
+    }
+
+    private static void startWave(BaseFragment fragment, MusicController.Source source) {
+        final int account = fragment.getCurrentAccount();
+        MusicWave.getInstance(account).startFrom(source, MusicUi.peerName(account, source.dialogId), () -> {
+            if (fragment.getContext() != null) {
+                BulletinFactory.of(fragment).createSimpleBulletin(R.raw.error, getString(R.string.MusigramWaveFromNothing)).show();
+            }
+        });
     }
 
     /** The songs that are in no other place do not play in the wave, the place itself stays as it is. */

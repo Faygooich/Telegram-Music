@@ -151,7 +151,11 @@ public final class MusicJournal {
     static class WavePlay {
         long id, time, listened, duration, place;
         int post, end, mode;
-        boolean byHand, similar;
+        boolean byHand, similar, uncounted, background;
+        /** Of {@link MusicJournalTable#FROM_TRACK} and others, 0 when the wave was the usual one. */
+        int special;
+        /** Of {@link WaveSessions}, 0 outside the wave and in old records. */
+        int session;
         MusicSong song;
     }
 
@@ -160,6 +164,17 @@ public final class MusicJournal {
         public final int[] all = new int[MusicWave.UNKNOWN + 1], heard = new int[all.length], early = new int[all.length], liked = new int[all.length];
         /** Of the last seven, those with the wave. */
         public int days;
+        /** The formulas that are compared: the one in use and the one before it. */
+        public final Formula formula = new Formula(WaveWeights.CURRENT.version), previous = new Formula(WaveWeights.PREVIOUS.version);
+    }
+
+    public static class Formula {
+        public final int version;
+        public int all, heard, early, liked;
+
+        Formula(int version) {
+            this.version = version;
+        }
     }
 
     /* writing: on the main thread, called by the player */
@@ -169,6 +184,8 @@ public final class MusicJournal {
         final long userId;
         /** Of the wave that has chosen it, 0 when it was not the wave. */
         int waveMode;
+        /** It began when nobody was near, and nobody has shown up since. */
+        boolean background;
         final long started = System.currentTimeMillis();
         long savedAt = SystemClock.elapsedRealtime();
         /** Known once the first record is made, on the queue. */
@@ -188,12 +205,35 @@ public final class MusicJournal {
     /** The track that plays is being left because the user does not want it in the wave any more. */
     static boolean disliking;
     private static Play disliked;
+    /** When the user last touched the app or a button of the player, by the clock that never goes back. */
+    private static long lastAction = SystemClock.elapsedRealtime();
+
+    /** The user is here: on the main thread, at every touch of the app and every button of the notification or a headset. */
+    public static void onAction() {
+        lastAction = SystemClock.elapsedRealtime();
+        final Play play = current;
+        if (play != null && play.background) {
+            play.background = false;
+            final ContentValues values = new ContentValues();
+            values.putNull("background");
+            run(play.userId, database -> database.update("plays", values, "id = " + play.id, null));
+        }
+    }
+
+    /** Tracks left with "next" or a dislike since the app was started. */
+    private static int skips;
+
+    public static int getSkips() {
+        return skips;
+    }
 
     static void onStarted(MessageObject track) {
         final long userId = UserConfig.getInstance(track.currentAccount).getClientUserId();
         if (!track.isMusic() || userId == 0) {
             return;
         }
+        final MusicWave wave = MusicWave.getInstance(track.currentAccount);
+        wave.onStarting(track);
         final Play play = current = new Play(track, userId);
         play.duration = (long) (track.getDuration() * 1000);
         final TLRPC.Document document = track.getDocument();
@@ -206,8 +246,19 @@ public final class MusicJournal {
         values.put("wave_mode", play.waveMode);
         if (pick != null) {
             values.put("expected", pick.expected);
-            values.put("formula", WaveWeights.CURRENT.version);
+            values.put("formula", pick.formula);
+            values.put("session", pick.session);
             values.put("similar", pick.similar);
+            if (pick.special != 0) {
+                values.put("special", pick.special);
+            }
+        }
+        play.background = MusicPlay.isInBackground(byHand || skipping, MusicController.getSleepMinutes() != 0, SystemClock.elapsedRealtime() - lastAction, WaveWeights.CURRENT);
+        if (play.background) {
+            values.put("background", 1);
+        }
+        if (wave.isUncounted()) {
+            values.put("uncounted", 1);
         }
         values.put("artist", track.getMusicAuthor(false));
         values.put("title", track.getMusicTitle());
@@ -229,6 +280,14 @@ public final class MusicJournal {
         if (now - play.savedAt >= SAVE_EVERY) {
             save(play, END_NONE);
             MusicWave.onHeard(track);
+            MusicWave.getInstance(track.currentAccount).onSound();
+        }
+    }
+
+    /** The track ends before its end, and has begun after its beginning: what was left out is silence, nothing was missed. */
+    static void onSilence(long silence) {
+        if (current != null) {
+            current.listened += silence;
         }
     }
 
@@ -264,6 +323,9 @@ public final class MusicJournal {
         final Play play = current;
         current = null;
         if (play != null) {
+            if (disliking || end == END_SKIPPED) {
+                skips++;
+            }
             disliked = disliking ? play : null;
             save(play, disliking ? END_DISLIKED : end);
         }
@@ -282,6 +344,16 @@ public final class MusicJournal {
         final long started = disliked.started;
         disliked = null;
         return started;
+    }
+
+    /** The track that plays says nothing about the taste. */
+    static void onUncounted(int account) {
+        final Play play = current;
+        if (play != null && play.track.currentAccount == account) {
+            final ContentValues values = new ContentValues();
+            values.put("uncounted", 1);
+            run(play.userId, database -> database.update("plays", values, "id = " + play.id, null));
+        }
     }
 
     /** The heart was tapped, or the track was put to a playlist, or that was taken back. */
@@ -476,6 +548,10 @@ public final class MusicJournal {
                     play.place = cursor.getLong(10);
                     play.post = cursor.getInt(11);
                     play.similar = cursor.getInt(12) != 0;
+                    play.uncounted = cursor.getInt(13) != 0;
+                    play.special = cursor.getInt(14);
+                    play.background = cursor.getInt(15) != 0;
+                    play.session = cursor.getInt(16);
                     plays.add(play);
                 }
             } catch (Exception e) {
@@ -498,6 +574,18 @@ public final class MusicJournal {
                         result.heard[mode] = cursor.getInt(2);
                         result.early[mode] = cursor.getInt(3);
                         result.liked[mode] = cursor.getInt(4);
+                    }
+                }
+            }
+            try (Cursor cursor = database.rawQuery(MusicJournalTable.selectFormulas(WaveWeights.CURRENT), null)) {
+                while (cursor.moveToNext()) {
+                    for (Formula formula : new Formula[]{result.formula, result.previous}) {
+                        if (formula.version == cursor.getInt(0)) {
+                            formula.all = cursor.getInt(1);
+                            formula.heard = cursor.getInt(2);
+                            formula.early = cursor.getInt(3);
+                            formula.liked = cursor.getInt(4);
+                        }
                     }
                 }
             }

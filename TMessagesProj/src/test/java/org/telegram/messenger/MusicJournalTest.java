@@ -39,6 +39,11 @@ public class MusicJournalTest {
     /** What version 3 added. */
     private static final String VERSION_3 = "ALTER TABLE plays ADD COLUMN liked INTEGER";
 
+    /** What version 4 added. */
+    private static final String[] VERSION_4 = {
+        "ALTER TABLE plays ADD COLUMN similar INTEGER", "CREATE TABLE rests(id INTEGER PRIMARY KEY AUTOINCREMENT, dialog INTEGER NOT NULL, started INTEGER NOT NULL)"
+    };
+
     private Connection connection;
     private Statement database;
 
@@ -109,6 +114,84 @@ public class MusicJournalTest {
         assertEquals(marks, rows(MusicJournalTable.SELECT_MARKS));
         assertEquals(0, number("SELECT COUNT(similar) FROM plays"));
         assertTrue(rows(MusicJournalTable.SELECT_RESTS).isEmpty());
+    }
+
+    @Test
+    public void upgradeOfVersion4KeepsRecords() throws SQLException {
+        database.execute(VERSION_1);
+        for (String statement : VERSION_2) {
+            database.execute(statement);
+        }
+        database.execute(VERSION_3);
+        for (String statement : VERSION_4) {
+            database.execute(statement);
+        }
+        play(1, MusicJournal.END_FINISHED, false, 100_000, 4);
+        database.execute("UPDATE plays SET liked = 1, similar = 1, expected = 0.4, formula = 2");
+        play(2, MusicJournal.END_SKIPPED, true, 5_000, null);
+        database.execute("INSERT INTO marks(kind, created, dialog) VALUES(3, 5, -100)");
+        database.execute("INSERT INTO rests(dialog, started) VALUES(-5, 10)");
+        final String plays = "SELECT " + COLUMNS_1 + ", expected, wave_mode, formula, liked, similar FROM plays ORDER BY id";
+        final List<List<Object>> before = rows(plays), marks = rows(MusicJournalTable.SELECT_MARKS), rests = rows(MusicJournalTable.SELECT_RESTS);
+        upgrade(4);
+        assertEquals(2, before.size());
+        assertEquals(before, rows(plays));
+        assertEquals(1, marks.size());
+        assertEquals(marks, rows(MusicJournalTable.SELECT_MARKS));
+        assertEquals(1, rests.size());
+        assertEquals(rests, rows(MusicJournalTable.SELECT_RESTS));
+        assertEquals(0, number("SELECT COUNT(session) + COUNT(background) + COUNT(uncounted) + COUNT(special) FROM plays"));
+        assertEquals(2, rows(MusicJournalTable.selectWave(0)).size());
+        // the numbers of the records go on
+        assertEquals(3, play(3, MusicJournal.END_FINISHED, false, 100_000, 1));
+    }
+
+    @Test
+    public void backgroundIsReadAndNotCompared() throws SQLException {
+        upgrade(0);
+        play(1, MusicJournal.END_FINISHED, false, 100_000, 1);
+        play(2, MusicJournal.END_FINISHED, false, 100_000, 1);
+        database.execute("UPDATE plays SET background = 1 WHERE document = 2");
+        assertEquals(1, rows(MusicJournalTable.selectMetrics(new WaveWeights())).get(0).get(1));
+        assertEquals(1, rows(MusicJournalTable.selectWave(0)).get(1).get(15));
+        database.execute("UPDATE plays SET background = NULL WHERE document = 2"); // the user has shown up
+        assertEquals(2, rows(MusicJournalTable.selectMetrics(new WaveWeights())).get(0).get(1));
+    }
+
+    @Test
+    public void metricsLeaveOutWhatWasAskedFor() throws SQLException {
+        upgrade(0);
+        play(1, MusicJournal.END_FINISHED, false, 100_000, 1);
+        play(2, MusicJournal.END_FINISHED, false, 100_000, 1);
+        play(3, MusicJournal.END_FINISHED, false, 100_000, 1);
+        database.execute("UPDATE plays SET uncounted = 1 WHERE document = 2");
+        database.execute("UPDATE plays SET special = " + MusicJournalTable.SHAKEN + " WHERE document = 3");
+        final List<List<Object>> metrics = rows(MusicJournalTable.selectMetrics(new WaveWeights()));
+        assertEquals(1, metrics.size());
+        assertEquals(1, metrics.get(0).get(1));
+        final List<List<Object>> wave = rows(MusicJournalTable.selectWave(0));
+        assertEquals(1, wave.get(1).get(13));
+        assertEquals(MusicJournalTable.SHAKEN, wave.get(2).get(14));
+    }
+
+    @Test
+    public void formulasAreCompared() throws SQLException {
+        upgrade(0);
+        for (int i = 1; i <= 8; i++) {
+            play(i, i == 2 ? MusicJournal.END_SKIPPED : MusicJournal.END_FINISHED, false, i == 2 ? 5_000 : 100_000, 1);
+        }
+        database.execute("UPDATE plays SET formula = 3, session = 1");
+        database.execute("UPDATE plays SET formula = 2, session = 5, liked = 1 WHERE document = 3");
+        database.execute("UPDATE plays SET formula = 2, session = NULL WHERE document = 4"); // before there were sessions
+        database.execute("UPDATE plays SET special = " + MusicJournalTable.SHAKEN + " WHERE document = 5");
+        database.execute("UPDATE plays SET background = 1 WHERE document = 6");
+        database.execute("UPDATE plays SET uncounted = 1 WHERE document = 7");
+        database.execute("UPDATE plays SET wave_mode = 0, formula = NULL, session = NULL WHERE document = 8");
+        final List<List<Object>> formulas = rows(MusicJournalTable.selectFormulas(new WaveWeights()) + " ORDER BY mode");
+        assertEquals(Arrays.asList(Arrays.asList((Object) 2, 1, 1, 0, 1), Arrays.asList((Object) 3, 2, 1, 1, 0)), formulas);
+        final List<List<Object>> wave = rows(MusicJournalTable.selectWave(0));
+        assertEquals(5, wave.get(2).get(16));
+        assertNull(wave.get(3).get(16));
     }
 
     /** As when the diary is cleared. */

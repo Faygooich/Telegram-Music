@@ -5,10 +5,16 @@ import java.util.ArrayList;
 /** Musigram: the file of {@link MusicJournal} as SQL, apart from Android for the tests to run it. */
 final class MusicJournalTable {
 
-    static final int VERSION = 4;
+    static final int VERSION = 5;
 
     /** {@code wave_mode} of a play outside the wave; null in the records made before version 2. */
     static final int WAVE_NONE = 0;
+
+    /**
+     * {@code special} of a play: the wave was from a track, an artist or a place, or was just shaken. Null for the usual
+     * one; such plays are left out when formulas are compared.
+     */
+    static final int FROM_TRACK = 1, FROM_ARTIST = 2, FROM_PLACE = 3, SHAKEN = 4;
 
     /** {@code kind} of a mark: what is kept out of the wave. */
     static final int MARK_SONG = 1, MARK_ARTIST = 2, MARK_CHANNEL = 3;
@@ -32,7 +38,7 @@ final class MusicJournalTable {
 
     /** Plays after {@code afterId} from the first one, with what the wave has to know. */
     static String selectWave(long afterId) {
-        return "SELECT id, started, listened, duration, " + FINISH + ", by_hand, wave_mode, artist, title, document, dialog, message, similar FROM plays WHERE id > " + afterId + " ORDER BY id";
+        return "SELECT id, started, listened, duration, " + FINISH + ", by_hand, wave_mode, artist, title, document, dialog, message, similar, uncounted, special, background, session FROM plays WHERE id > " + afterId + " ORDER BY id";
     }
 
     static final String SELECT_MARKS = "SELECT id, kind, created, artist, title, duration, document, dialog FROM marks ORDER BY id";
@@ -45,12 +51,21 @@ final class MusicJournalTable {
      * mode, all, listened to, skipped at once, liked. Those that say nothing are left out.
      */
     static String selectMetrics(WaveWeights weights) {
+        return selectMetrics("IFNULL(wave_mode, 0)", "(wave_mode > 0 OR place = 'mix' AND place_id = " + MusicController.FILTER_ALL + ")", weights);
+    }
+
+    /** The same by the version of the formula, in sessions made for these versions to be compared. */
+    static String selectFormulas(WaveWeights weights) {
+        return selectMetrics("formula", "wave_mode > 0 AND session IS NOT NULL", weights);
+    }
+
+    private static String selectMetrics(String by, String where, WaveWeights weights) {
         final String heard = "(" + HEARD + " AND finish != " + MusicJournal.END_DISLIKED + ")";
         final String early = "(finish = " + MusicJournal.END_DISLIKED + " OR finish = " + MusicJournal.END_SKIPPED
             + " AND listened < CASE WHEN duration > 0 THEN MIN(duration * " + weights.earlyShare + ", " + weights.earlyTime + ") ELSE " + weights.unknownLengthTime + " END)";
         return "SELECT mode, COUNT(*), SUM(" + heard + "), SUM(" + early + "), SUM(liked)"
-            + " FROM (SELECT IFNULL(wave_mode, 0) AS mode, listened, duration, " + FINISH + " AS finish, IFNULL(liked, 0) AS liked FROM plays"
-            + " WHERE by_hand = 0 AND (wave_mode > 0 OR place = 'mix' AND place_id = " + MusicController.FILTER_ALL + "))"
+            + " FROM (SELECT " + by + " AS mode, listened, duration, " + FINISH + " AS finish, IFNULL(liked, 0) AS liked FROM plays"
+            + " WHERE by_hand = 0 AND uncounted IS NULL AND background IS NULL AND special IS NULL AND " + where + ")"
             + " WHERE " + heard + " OR finish IN (" + MusicJournal.END_SKIPPED + ", " + MusicJournal.END_DISLIKED + ") GROUP BY mode";
     }
 
@@ -95,6 +110,13 @@ final class MusicJournalTable {
             result.add("ALTER TABLE plays ADD COLUMN similar INTEGER");
             // since when a similar channel does not play; stays when the diary is cleared
             result.add("CREATE TABLE rests(id INTEGER PRIMARY KEY AUTOINCREMENT, dialog INTEGER NOT NULL, started INTEGER NOT NULL)");
+        }
+        if (from < 5) {
+            // number of the session, 1 for a play that nobody was near to hear, and for one the user asked not to count
+            result.add("ALTER TABLE plays ADD COLUMN session INTEGER");
+            result.add("ALTER TABLE plays ADD COLUMN background INTEGER");
+            result.add("ALTER TABLE plays ADD COLUMN uncounted INTEGER");
+            result.add("ALTER TABLE plays ADD COLUMN special INTEGER");
         }
         return result;
     }

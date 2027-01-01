@@ -127,16 +127,19 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
             mediaSession.setCallback(new MediaSessionCompat.Callback() {
                 @Override
                 public void onPlay() {
+                    MusicJournal.onAction();
                     MediaController.getInstance().playMessage(MediaController.getInstance().getPlayingMessageObject());
                 }
 
                 @Override
                 public void onPause() {
+                    MusicJournal.onAction();
                     MediaController.getInstance().pauseMessage(MediaController.getInstance().getPlayingMessageObject());
                 }
 
                 @Override
                 public void onSkipToNext() {
+                    MusicJournal.onAction();
                     MessageObject playingMessageObject = MediaController.getInstance().getPlayingMessageObject();
                     if (playingMessageObject != null && playingMessageObject.isMusic()) {
                         MediaController.getInstance().playNextMessage();
@@ -145,6 +148,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
 
                 @Override
                 public void onSkipToPrevious() {
+                    MusicJournal.onAction();
                     MessageObject playingMessageObject = MediaController.getInstance().getPlayingMessageObject();
                     if (playingMessageObject != null && playingMessageObject.isMusic()) {
                         MediaController.getInstance().playPreviousMessage();
@@ -153,6 +157,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
 
                 @Override
                 public void onSeekTo(long pos) {
+                    MusicJournal.onAction();
                     MessageObject object = MediaController.getInstance().getPlayingMessageObject();
                     if (object != null) {
                         MediaController.getInstance().seekToProgress(object, pos / 1000 / (float) object.getDuration());
@@ -162,6 +167,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
 
                 @Override
                 public void onSetRepeatMode(int repeatMode) {
+                    MusicJournal.onAction();
                     int newMode;
                     switch (repeatMode) {
                         case PlaybackStateCompat.REPEAT_MODE_ONE:
@@ -185,6 +191,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
 
                 @Override
                 public void onSetShuffleMode(int shuffleMode) {
+                    MusicJournal.onAction();
                     if (shuffleMode == PlaybackStateCompat.SHUFFLE_MODE_ALL || shuffleMode == PlaybackStateCompat.SHUFFLE_MODE_GROUP) {
                         if (!SharedConfig.shuffleMusic) {
                             MediaController.getInstance().setPlaybackOrderType(2);
@@ -203,6 +210,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
 
                 @Override
                 public void onCustomAction(String action, android.os.Bundle extras) {
+                    MusicJournal.onAction();
                     if (NOTIFY_REPEAT.equals(action)) {
                         SharedConfig.setRepeatMode((SharedConfig.repeatMode + 1) % 3);
                         updateRepeatMode();

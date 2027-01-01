@@ -54,7 +54,12 @@ public class MusicSoundFragment extends MusicFragment {
             MusicSound.setEvenVolumeOn(!MusicSound.isEvenVolumeOn());
             updateList();
         }));
-        items.add(MusicListView.Item.text(getString(R.string.MusigramEvenVolumeInfo)));
+        items.add(MusicListView.Item.note(getString(R.string.MusigramEvenVolumeInfo)));
+        items.add(MusicListView.Item.setting(3, R.drawable.musigram_crossfade, getString(R.string.MusigramSkipSilence), onOff(MusicSound.isSkipSilenceOn()), () -> {
+            MusicSound.setSkipSilenceOn(!MusicSound.isSkipSilenceOn());
+            updateList();
+        }));
+        items.add(MusicListView.Item.note(getString(R.string.MusigramSkipSilenceInfo)));
         items.add(MusicListView.Item.setting(2, R.drawable.musigram_equalizer, getString(R.string.MusigramEqualizer), onOff(MusicSound.isEqualizerOn()), () -> {
             MusicSound.setEqualizerOn(!MusicSound.isEqualizerOn());
             updateEqualizer();
@@ -62,7 +67,7 @@ public class MusicSoundFragment extends MusicFragment {
         final int preset = MusicSound.getPreset();
         items.add(MusicListView.Item.setting(2, R.drawable.musigram_tune, getString(R.string.MusigramEqPreset), getString(preset < 0 ? R.string.MusigramEqCustom : MusicSound.PRESET_NAMES[preset]), this::showPresets));
         items.add(MusicListView.Item.custom(2, equalizer));
-        items.add(MusicListView.Item.text(getString(R.string.MusigramEqInfo)));
+        items.add(MusicListView.Item.note(getString(R.string.MusigramEqInfo)));
         return items;
     }
 

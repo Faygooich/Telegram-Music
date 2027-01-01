@@ -1,12 +1,26 @@
 package org.telegram.messenger;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 public class MusicPlayTest {
 
     private static final long DURATION = 203_000;
+
+    @Test
+    public void backgroundIsWithoutTheUser() {
+        final WaveWeights weights = WaveWeights.CURRENT;
+        final long hour = 3600_000;
+        assertFalse(MusicPlay.isInBackground(false, false, hour - 1, weights));
+        assertTrue(MusicPlay.isInBackground(false, false, hour, weights));
+        assertTrue(MusicPlay.isInBackground(false, true, 60_000, weights)); // the timer is on
+        assertFalse(MusicPlay.isInBackground(false, true, 300, weights)); // "previous" was just tapped
+        assertFalse(MusicPlay.isInBackground(true, true, 0, weights));
+        assertFalse(MusicPlay.isInBackground(true, false, hour, weights));
+    }
 
     @Test
     public void playedThrough() {

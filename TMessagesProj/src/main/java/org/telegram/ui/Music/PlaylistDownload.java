@@ -14,6 +14,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MusicAlbums;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicReserve;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -176,7 +177,7 @@ final class PlaylistDownload implements NotificationCenter.NotificationCenterDel
         TrackDownload.onFiles(() -> {
             boolean all = true;
             for (int i = 0; i < tracks.size() && all; i++) {
-                all = TrackDownload.isReady(tracks.get(i));
+                all = TrackDownload.isReady(tracks.get(i)) && !MusicReserve.has(tracks.get(i));
             }
             final boolean result = all;
             AndroidUtilities.runOnUIThread(() -> setReady(key, result));
@@ -208,6 +209,7 @@ final class PlaylistDownload implements NotificationCenter.NotificationCenterDel
             AndroidUtilities.runOnUIThread(() -> {
                 forgetReady();
                 for (MessageObject track : tracks) {
+                    MusicReserve.give(track); // has no file any more
                     track.mediaExists = false;
                 }
                 changed();
@@ -318,6 +320,9 @@ final class PlaylistDownload implements NotificationCenter.NotificationCenterDel
     private void load() {
         listed = true;
         total = found.size();
+        for (MessageObject track : found) {
+            MusicReserve.give(track);
+        }
         waiting.addAll(found);
         changed();
         next();

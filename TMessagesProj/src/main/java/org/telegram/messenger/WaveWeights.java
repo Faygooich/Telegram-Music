@@ -6,9 +6,45 @@ package org.telegram.messenger;
  */
 final class WaveWeights {
 
-    static final WaveWeights CURRENT = new WaveWeights();
+    static final WaveWeights CURRENT = new WaveWeights(), PREVIOUS = previous();
 
-    int version = 2;
+    int version = 3;
+
+    /* what version 3 has added */
+
+    /** In the usual mode a new song does not come right after another new one, while there are others to play. */
+    boolean newApart = true;
+    /** Sped up and slowed down versions play only when the user has liked them or put them to a playlist. */
+    boolean skipAltered = true;
+    /** What a play weighs that nobody was near to hear. */
+    double backgroundWeight = 0.3;
+    /** The user is not near after so long without touching the app or the buttons of the player, milliseconds. */
+    long backgroundAfter = 60 * 60 * 1000L;
+    /** Artists are alike more when their posts are this near in a channel, counted in posts with music: by this much when all are. */
+    int nearPosts = 3;
+    double nearPostsLikeness = 0.3;
+
+    /** The formula before this one, to compare them. */
+    static WaveWeights previous() {
+        final WaveWeights weights = new WaveWeights();
+        weights.version = 2;
+        weights.newApart = false;
+        weights.skipAltered = false;
+        weights.backgroundWeight = 1;
+        weights.nearPostsLikeness = 0;
+        return weights;
+    }
+
+    /** Every such session goes by {@link #PREVIOUS}. */
+    int previousEvery = 5;
+
+    /* tracks kept on the phone for the time without the network */
+
+    int reserveTracks = 20;
+    /** All the files together, and the largest one, bytes. */
+    long reserveBytes = 300L * 1024 * 1024, reserveFile = 50L * 1024 * 1024;
+    /** A track that has not played for so long is replaced, milliseconds. */
+    long reserveTime = 14 * 24 * 60 * 60 * 1000L;
 
     /* a play: what share of the track was heard, and what it says about the song */
 
@@ -86,6 +122,16 @@ final class WaveWeights {
     /** What part of the unknown music is of similar channels. */
     double similarShare = 0.5;
     double randomness = 0.15;
+
+    /* asked for by the user: none of these is used in the usual wave */
+
+    /** What part of the wave from an artist or from a place is of that very artist or place. */
+    double seedArtistShare = 1 / 3., seedPlaceShare = 0.5;
+    /** Forgotten ones in the usual mode after the wave was shaken, and how many tracks that lasts. */
+    double shakenShare = 0.5;
+    int shakenTracks = 16;
+    /** A part of the score smaller than this is no reason to name. It is only about the text. */
+    double reasonMin = 0.1;
 
     /* similar channels */
 

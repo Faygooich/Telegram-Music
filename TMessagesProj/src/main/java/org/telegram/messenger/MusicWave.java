@@ -3,6 +3,8 @@ package org.telegram.messenger;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 
@@ -61,14 +63,32 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         final double expected;
         /** Of a similar channel, not of the library. */
         final boolean similar;
+        /** {@link MusicJournalTable#FROM_TRACK} and others, 0 for the usual wave. */
+        final int special;
+        final int reason;
+        /** Version of the formula, and the session of {@link WaveSessions} it was for. */
+        final int formula, session;
         /** The track has started: when it is played once more, it is not the choice of the wave. */
         private boolean started;
 
-        Pick(int mode, double expected, boolean similar) {
+        Pick(int mode, double expected, boolean similar, int special, int reason, int formula, int session) {
             this.mode = mode;
             this.expected = expected;
             this.similar = similar;
+            this.special = special;
+            this.reason = reason;
+            this.formula = formula;
+            this.session = session;
         }
+    }
+
+    /** Why the wave plays a track; {@link #NO_REASON} when it was not chosen by the wave. */
+    public static final int NO_REASON = -1, LIBRARY = WaveModel.REASON_LIBRARY, SEED = WaveModel.REASON_SEED, SIMILAR = WaveModel.REASON_SIMILAR, FRESH = WaveModel.REASON_NEW,
+        LONG_AGO = WaveModel.REASON_FORGOTTEN, ARTIST = WaveModel.REASON_ARTIST, SESSION = WaveModel.REASON_SESSION, HOURS = WaveModel.REASON_HOURS;
+
+    public static int reasonOf(MessageObject track) {
+        final Pick pick = track == null || !isCurrent() ? null : picks.get(track);
+        return pick == null ? NO_REASON : pick.reason;
     }
 
     private static final WeakHashMap<MessageObject, Pick> picks = new WeakHashMap<>();
@@ -101,6 +121,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             center.addObserver(this, NotificationCenter.messagePlayingDidStart);
             center.addObserver(this, NotificationCenter.musicLibraryUpdated);
             center.addObserver(this, NotificationCenter.fileLoadFailed);
+            center.addObserver(this, NotificationCenter.didUpdateConnectionState);
+            wasOffline = isOffline();
         });
     }
 
@@ -108,7 +130,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.musicLibraryUpdated) {
             libraryChanged = true;
-            if (isPlaying()) {
+            if (isPlaying() || !continuation.isEmpty()) {
                 AndroidUtilities.cancelRunOnUIThread(onLibraryChanged);
                 AndroidUtilities.runOnUIThread(onLibraryChanged, LIBRARY_DELAY);
             }
@@ -118,7 +140,12 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                 keepQueue = false;
             } else if (isPlaying()) {
                 signal(false, true);
+            } else {
+                AndroidUtilities.runOnUIThread(this::checkContinuation); // once it is known whether there is more of the playlist
             }
+        } else if (id == NotificationCenter.didUpdateConnectionState) {
+            AndroidUtilities.cancelRunOnUIThread(onNetworkChanged);
+            AndroidUtilities.runOnUIThread(onNetworkChanged, NETWORK_DELAY);
         } else if (id == NotificationCenter.fileLoadFailed) {
             final MessageObject playing = isPlaying() ? MediaController.getInstance().getPlayingMessageObject() : null;
             if (playing != null && (Integer) args[1] == 0 && FileLoader.getAttachFileName(playing.getDocument()).equals(args[0])) {
@@ -135,12 +162,32 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         }
     }
 
+    /** The network comes and goes for a moment. */
+    private static final int NETWORK_DELAY = 1_000;
+    private boolean wasOffline;
+
+    /** Without the network only what is on the phone is left in the queue, and with it everything is back. */
+    private final Runnable onNetworkChanged = () -> {
+        if (isOffline() == wasOffline) {
+            return;
+        }
+        wasOffline = !wasOffline;
+        if (starting) {
+            signal(true, false);
+        } else if (isPlaying()) {
+            signal(false, true);
+        } else {
+            renewContinuation();
+        }
+    };
+
     private boolean shownLiked;
 
     private final Runnable onLibraryChanged = this::onLibraryChanged;
 
     private void onLibraryChanged() {
         if (!isPlaying()) {
+            renewContinuation();
             return;
         }
         signal(false, true);
@@ -212,10 +259,320 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         notifyChanged();
     }
 
+    /* the wave from a track, an artist or a place */
+
+    /** What the wave is from, as it is kept between the starts of the app. */
+    public static final class Seed {
+        final int kind;
+        public final String name;
+        /** As in {@link MusicSong}. */
+        final String artist;
+        /** Null when it is not from a track. */
+        final MusicSong song;
+        private final String songArtist, songTitle;
+        final long place;
+        final int post;
+        final long started;
+
+        private Seed(int kind, String name, String artist, String songArtist, String songTitle, double duration, long documentId, long place, int post, long started) {
+            this.kind = kind;
+            this.name = name;
+            this.artist = artist;
+            this.songArtist = songArtist;
+            this.songTitle = songTitle;
+            this.song = kind == MusicJournalTable.FROM_TRACK ? new MusicSong(songArtist, songTitle, duration, documentId) : null;
+            this.place = place;
+            this.post = post;
+            this.started = started;
+        }
+
+        private String save() {
+            try {
+                final JSONObject json = new JSONObject().put("kind", kind).put("name", name).put("artist", artist).put("place", place).put("post", post).put("started", started);
+                if (song != null) {
+                    json.put("songArtist", songArtist).put("songTitle", songTitle).put("duration", song.duration).put("document", song.documentId);
+                }
+                return json.toString();
+            } catch (JSONException e) {
+                FileLog.e(e);
+                return null;
+            }
+        }
+
+        private static Seed load(String text) {
+            try {
+                final JSONObject json = new JSONObject(text);
+                return new Seed(json.getInt("kind"), json.getString("name"), json.isNull("artist") ? null : json.getString("artist"),
+                    json.isNull("songArtist") ? null : json.getString("songArtist"), json.isNull("songTitle") ? null : json.getString("songTitle"),
+                    json.optDouble("duration", 0), json.optLong("document"), json.getLong("place"), json.getInt("post"), json.getLong("started"));
+            } catch (JSONException e) {
+                FileLog.e(e);
+                return null;
+            }
+        }
+    }
+
+    private Seed seed;
+    private boolean seedKnown;
+    /** The track the wave starts with. */
+    private MessageObject firstTrack;
+
+    /** Null for the usual wave: it is so again after an hour of silence, and when what it was from is kept out of the wave. */
+    public Seed getSeed() {
+        if (!seedKnown) {
+            seedKnown = true;
+            final String saved = prefs().getString("wave_seed", null);
+            seed = saved == null ? null : Seed.load(saved);
+        }
+        if (seed != null && (isLongSilent() || !mayPlay(seed.song, seed.artist, seed.place))) {
+            setSeed(null);
+        }
+        return seed;
+    }
+
+    private void setSeed(Seed value) {
+        seed = value;
+        seedKnown = true;
+        if (value == null) {
+            firstTrack = null;
+            prefs().edit().remove("wave_seed").apply();
+        } else {
+            prefs().edit().putString("wave_seed", value.save()).putLong("wave_sound", System.currentTimeMillis()).apply();
+        }
+    }
+
+    /** The usual wave goes on after the track that plays. */
+    public void clearSeed() {
+        if (getSeed() == null) {
+            return;
+        }
+        setSeed(null);
+        if (starting) {
+            signal(true, false);
+        } else if (isPlaying()) {
+            signal(false, false);
+        }
+        notifyChanged();
+    }
+
+    /** Nothing of this is kept out of the wave. @param song and the others may be null, or 0 for the place */
+    private boolean mayPlay(MusicSong song, String artist, long place) {
+        for (MusicJournal.Mark mark : marks()) {
+            if (song != null && mark.isSong() && mark.song().isSame(song) || artist != null && mark.isArtist() && artist.equals(MusicSong.artistOf(mark.artist))) {
+                return false;
+            }
+        }
+        return place == 0 || !isHidden(place);
+    }
+
+    public boolean canStartFromTrack(MessageObject track) {
+        // the music of similar channels plays only in its own mode
+        return track.getDocument() != null && track.getDocument().access_hash != 0 && (getMode() == UNKNOWN || !MusicSimilar.isSimilar(track))
+            && mayPlay(MusicSong.of(track), MusicSong.of(track).artist(), track.getDialogId());
+    }
+
+    public boolean canStartFromArtist(MessageObject track) {
+        final String artist = MusicSong.of(track).artist();
+        return artist != null && mayPlay(null, artist, 0);
+    }
+
+    /** For a channel, a playlist or an own artist. */
+    public boolean canStartFrom(MusicController.Source source) {
+        return source.type != MusicController.TYPE_LIKED && source.type != MusicController.TYPE_LOCAL && source.type != MusicController.TYPE_FRIEND && source.dialogId != 0
+            && mayPlay(null, source.type == MusicController.TYPE_ARTIST ? artistOf(source) : null, source.dialogId);
+    }
+
+    /** The one most of the tracks are by. */
+    private static String artistOf(MusicController.Source source) {
+        final HashMap<String, Integer> counts = new HashMap<>();
+        String result = null;
+        for (MessageObject track : source.tracks) {
+            final String artist = MusicSong.of(track).artist();
+            if (artist != null && counts.merge(artist, 1, Integer::sum) > (result == null ? 0 : counts.get(result))) {
+                result = artist;
+            }
+        }
+        return result;
+    }
+
+    /** The track plays first. @param nothing runs when there is nothing to play */
+    public void startFromTrack(MessageObject track, Runnable nothing) {
+        final MusicSong song = MusicSong.of(track);
+        final boolean ofProfile = track.getId() < 0 || track.getDialogId() == UserConfig.getInstance(account).getClientUserId();
+        firstTrack = track;
+        startFrom(new Seed(MusicJournalTable.FROM_TRACK, track.getMusicTitle(), song.artist(), track.getMusicAuthor(false), track.getMusicTitle(), track.getDuration(), song.documentId,
+            ofProfile ? 0 : track.getDialogId(), track.getId(), System.currentTimeMillis()), nothing);
+    }
+
+    public void startFromArtist(MessageObject track, Runnable nothing) {
+        final String artist = MusicSong.of(track).artist(), name = track.getMusicAuthor(false);
+        firstTrack = null;
+        // the artist may be named in the title only
+        startFrom(new Seed(MusicJournalTable.FROM_ARTIST, artist.equals(MusicSong.artistOf(name)) ? name : artist, artist, null, null, 0, 0, 0, 0, System.currentTimeMillis()), nothing);
+    }
+
+    public void startFrom(MusicController.Source source, String name, Runnable nothing) {
+        final String artist = source.type == MusicController.TYPE_ARTIST ? artistOf(source) : null;
+        firstTrack = null;
+        startFrom(artist != null ? new Seed(MusicJournalTable.FROM_ARTIST, name, artist, null, null, 0, 0, 0, 0, System.currentTimeMillis())
+            : new Seed(MusicJournalTable.FROM_PLACE, name, null, null, null, 0, 0, source.dialogId, 0, System.currentTimeMillis()), nothing);
+    }
+
+    private void startFrom(Seed from, Runnable nothing) {
+        setSeed(from);
+        onNothing = nothing;
+        starting = true;
+        signal(true, false);
+        notifyChanged();
+    }
+
+    /* "do not count" and "shake" */
+
+    /** Nothing has played for so long that what was asked for is over. */
+    private boolean isLongSilent() {
+        return System.currentTimeMillis() - prefs().getLong("wave_sound", 0) > WaveWeights.CURRENT.sessionGap;
+    }
+
+    /** What plays now, in the wave and out of it, does not change the taste. */
+    public boolean isUncounted() {
+        if (!prefs().getBoolean("wave_uncounted", false)) {
+            return false;
+        }
+        if (isLongSilent()) {
+            prefs().edit().remove("wave_uncounted").apply();
+            return false;
+        }
+        return true;
+    }
+
+    /** The track that plays is not counted either; it stays so when this is turned off. */
+    public void setUncounted(boolean uncounted) {
+        if (isUncounted() == uncounted) {
+            return;
+        }
+        if (uncounted) {
+            prefs().edit().putBoolean("wave_uncounted", true).putLong("wave_sound", System.currentTimeMillis()).apply();
+            MusicJournal.onUncounted(account);
+        } else {
+            prefs().edit().remove("wave_uncounted").apply();
+        }
+        notifyChanged();
+    }
+
+    /** Music of this account is heard: after an hour without it what was asked for is over. */
+    void onSound() {
+        final boolean uncounted = isUncounted();
+        if (uncounted || getSeed() != null) {
+            prefs().edit().putLong("wave_sound", System.currentTimeMillis()).apply();
+        }
+        checkContinuation();
+    }
+
+    /** Forgets what has played in this session and brings more of the forgotten music for a while. The taste stays. */
+    public void shake() {
+        prefs().edit().putLong("wave_shaken", System.currentTimeMillis()).apply();
+        if (starting) {
+            signal(true, false);
+        } else if (isPlaying()) {
+            signal(false, false);
+        }
+    }
+
+    /* after a playlist */
+
+    private static final String AFTER_PLAYLISTS = "musigramWaveAfter";
+    /** Tracks of the wave that wait after the last one of a playlist. */
+    private final ArrayList<MessageObject> continuation = new ArrayList<>();
+    /** Signal of the continuation that is being chosen. */
+    private int continuationSignal = -1;
+
+    /** The wave goes on when a playlist is over. */
+    public static boolean isAfterPlaylists() {
+        return MessagesController.getGlobalMainSettings().getBoolean(AFTER_PLAYLISTS, true);
+    }
+
+    public static void setAfterPlaylists(boolean after) {
+        MessagesController.getGlobalMainSettings().edit().putBoolean(AFTER_PLAYLISTS, after).apply();
+        final MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
+        if (playing != null) {
+            getInstance(playing.currentAccount).checkContinuation();
+        }
+    }
+
+    private boolean mayContinue() {
+        final MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
+        return playing != null && playing.isMusic() && playing.currentAccount == account && !isPlaying() && !starting
+            && isAfterPlaylists() && SharedConfig.repeatMode == 0 && MusicController.isWholePlaylist();
+    }
+
+    /** When the last track of a playlist plays, the wave gets ready to come after it. */
+    void checkContinuation() {
+        if (isPlaying()) {
+            continuation.clear();
+            return;
+        }
+        final ArrayList<MessageObject> upNext = MediaController.getInstance().getUpNext();
+        continuation.retainAll(upNext);
+        final boolean may = mayContinue();
+        // what the user or the playlist has added meanwhile goes first
+        if (!continuation.isEmpty() && (!may || continuation.size() != upNext.size())) {
+            dropContinuation();
+        }
+        if (may && MediaController.getInstance().getUpNext().isEmpty() && continuationSignal != lastSignal) {
+            continuationSignal = lastSignal + 1;
+            signal(false, false);
+        }
+    }
+
+    private void dropContinuation() {
+        lastSignal++;
+        final ArrayList<MessageObject> gone = new ArrayList<>(continuation);
+        continuation.clear();
+        MediaController.getInstance().removeFromQueue(gone);
+    }
+
+    /** What may play has changed. */
+    void renewContinuation() {
+        if (!continuation.isEmpty()) {
+            dropContinuation();
+        } else if (continuationSignal == lastSignal) {
+            lastSignal++;
+        } else {
+            return;
+        }
+        checkContinuation();
+    }
+
+    /** A track begins, and is not in the journal yet. */
+    void onStarting(MessageObject track) {
+        if (!isPlaying()) {
+            if (continuation.contains(track)) {
+                // from now on it is the wave, as if it was started itself
+                MusicController.playingKey = KEY + account;
+                MusicController.playingTitle = LocaleController.getString(R.string.MusigramWave);
+                MediaController.getInstance().keepQueueOrder();
+                continuation.clear();
+                fails = 0;
+                AndroidUtilities.runOnUIThread(this::notifyChanged);
+            } else if (!starting && getSeed() != null) {
+                setSeed(null);
+            }
+        }
+        onSound();
+    }
+
     /** What has to be known of the app to choose, as it is at the time of the signal. */
     private static final class Signal {
         int number, mode, queueToken;
         boolean start, keepNext;
+        /** Only files that are on the phone may play. */
+        boolean offline;
+        /** The tracks are for the end of a playlist. */
+        boolean continuation;
+        Seed seed;
+        /** Comes before the chosen ones, null when there is none. */
+        MessageObject first;
+        long shaken;
         /** Tracks that come before those to be chosen, and those that have played. */
         final ArrayList<MusicSong> kept = new ArrayList<>(), played = new ArrayList<>();
         ArrayList<MusicJournal.Mark> marks;
@@ -238,7 +595,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     /** Tracks of similar channels the songs are made with: only for unknown music. */
     private ArrayList<MessageObject> similarTracks = new ArrayList<>();
 
-    private boolean isOffline() {
+    public boolean isOffline() {
         return ConnectionsManager.getInstance(account).getConnectionState() == ConnectionsManager.ConnectionStateWaitingForNetwork;
     }
 
@@ -248,32 +605,34 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         final Signal signal = new Signal();
         signal.number = ++lastSignal;
         signal.start = start;
+        signal.offline = isOffline();
         signal.keepNext = keepNext;
         signal.mode = getMode();
         signal.queueToken = MusicController.queueToken;
+        signal.continuation = signal.number == continuationSignal;
+        signal.seed = signal.continuation ? null : getSeed();
+        signal.first = start && signal.seed != null ? firstTrack : null;
+        signal.shaken = prefs().getLong("wave_shaken", 0);
         keepQueue = false;
         if (!start) {
             final ArrayList<MessageObject> tracks = player.getQueue(), upNext = player.getUpNext();
+            if (signal.offline && !upNext.isEmpty() && !upNext.get(0).mediaExists) {
+                signal.keepNext = false;
+            }
             final int current = tracks.size() - upNext.size();
-            for (MessageObject track : tracks.subList(Math.max(0, current - PLAYED), current)) {
+            for (MessageObject track : tracks.subList(signal.continuation ? 0 : Math.max(0, current - PLAYED), current)) {
                 signal.played.add(MusicSong.of(track));
             }
             for (int i = 0; i < upNext.size(); i++) {
-                if (i == 0 && keepNext || !picks.containsKey(upNext.get(i))) {
+                if (i == 0 && signal.keepNext || !picks.containsKey(upNext.get(i))) {
                     signal.kept.add(MusicSong.of(upNext.get(i)));
                 }
             }
         }
-        signal.marks = new ArrayList<>(marks());
-        signal.hidden = MusicController.getInstance(account).getArchivedIds();
-        for (MusicJournal.Mark mark : signal.marks) {
-            if (mark.isPlace()) {
-                signal.hidden.add(mark.dialogId);
-            }
-        }
+        takeBans(signal);
         final MusicSimilar similar = MusicSimilar.getInstance(account);
         // without the network the wave plays what the user has
-        final ArrayList<MessageObject> ofSimilar = signal.mode == UNKNOWN && !isOffline() ? similar.getTracks() : new ArrayList<>();
+        final ArrayList<MessageObject> ofSimilar = signal.mode == UNKNOWN && !signal.offline ? similar.getTracks() : new ArrayList<>();
         if (signal.mode == UNKNOWN) {
             signal.rests = similar.getRests();
             signal.seeds = similar.isDue() ? MusicController.getInstance(account).getPublicChannels() : null;
@@ -307,9 +666,20 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                     if (signal.mode == UNKNOWN) {
                         similar.step();
                     }
+                    MusicReserve.getInstance(account).refresh();
                 }
             });
         }));
+    }
+
+    private void takeBans(Signal signal) {
+        signal.marks = new ArrayList<>(marks());
+        signal.hidden = MusicController.getInstance(account).getArchivedIds();
+        for (MusicJournal.Mark mark : signal.marks) {
+            if (mark.isPlace()) {
+                signal.hidden.add(mark.dialogId);
+            }
+        }
     }
 
     private Tracks takeTracks() {
@@ -348,19 +718,39 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         if (signal.start) {
             starting = false;
             if (signal.queueToken == MusicController.queueToken) { // else something else was started meanwhile
+                if (signal.first != null) {
+                    tracks.add(signal.first); // the user has chosen it, not the wave
+                }
                 for (Choice choice : choices) {
                     picks.put(choice.track, choice.pick);
                     tracks.add(choice.track);
                 }
                 if (!tracks.isEmpty()) {
                     fails = 0;
-                    MusicController.play(tracks, null, false, KEY + account, LocaleController.getString(R.string.MusigramWave));
-                } else if (onNothing != null) {
-                    onNothing.run();
+                    MusicController.play(tracks, signal.first, false, KEY + account, LocaleController.getString(R.string.MusigramWave));
+                } else {
+                    setSeed(null);
+                    if (onNothing != null) {
+                        onNothing.run();
+                    }
                 }
+            } else {
+                setSeed(null);
             }
+            firstTrack = null;
             onNothing = null;
             notifyChanged();
+            return;
+        }
+        if (signal.continuation) {
+            continuationSignal = -1;
+            if (signal.queueToken == MusicController.queueToken && mayContinue() && player.getUpNext().isEmpty()) {
+                for (Choice choice : choices) {
+                    picks.put(choice.track, choice.pick);
+                    continuation.add(choice.track);
+                }
+                player.continueQueue(continuation);
+            }
             return;
         }
         if (!isPlaying()) {
@@ -401,6 +791,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         long date;
         /** In similar channels only. */
         boolean similar;
+        boolean altered;
         boolean liked;
     }
 
@@ -417,6 +808,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
     private MusicSong.Index<MusicSong> songs = new MusicSong.Index<>();
     private HashMap<Object, Copies> copies = new HashMap<>();
     private WaveModel.Library library = new WaveModel.Library(new ArrayList<>(), new HashSet<>(), WaveWeights.CURRENT);
+    /** The same for the formula before this one, null until a session goes by it. */
+    private WaveModel.Library previousLibrary;
+    private HashSet<Long> ownPlaces = new HashSet<>();
     private ArrayList<WaveModel.Event> likes = new ArrayList<>();
     private final ArrayList<MusicJournal.WavePlay> plays = new ArrayList<>();
     private ArrayList<WaveModel.Event> playEvents = new ArrayList<>();
@@ -456,6 +850,9 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             final long place = play.place == userId && play.post < 0 ? 0 : play.place;
             final WaveModel.Event event = WaveModel.Event.play(keyOf(play.song), play.song.artist(), place, play.post, play.time, play.listened, play.duration, play.end, play.byHand, play.mode);
             event.similar = play.similar;
+            event.uncounted = play.uncounted;
+            event.special = play.special;
+            event.background = play.background;
             playEvents.add(event);
         }
     }
@@ -512,7 +909,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                     channel = places[i];
                 }
             }
-            list.add(new WaveModel.Song(key, key.artist(), places, posts, copy.date, copy.similar));
+            list.add(new WaveModel.Song(key, key.artist(), places, posts, copy.date, copy.similar, copy.altered));
             if (copy.liked) {
                 likes.add(new WaveModel.Event(WaveModel.LIKE, key, key.artist(), channel, 0));
             }
@@ -521,6 +918,18 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             }
         }
         library = new WaveModel.Library(list, tracks.own, WaveWeights.CURRENT);
+        previousLibrary = null;
+        ownPlaces = tracks.own;
+    }
+
+    private WaveModel.Library libraryOf(WaveWeights weights) {
+        if (weights == WaveWeights.CURRENT) {
+            return library;
+        }
+        if (previousLibrary == null) {
+            previousLibrary = new WaveModel.Library(library.songs, ownPlaces, weights);
+        }
+        return previousLibrary;
     }
 
     private Copies copiesOf(MessageObject track, ArrayList<MusicSong> keys) {
@@ -531,12 +940,12 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             copies.put(key, result = new Copies());
             keys.add(key);
         }
+        result.altered |= song.altered;
         return result;
     }
 
-    private ArrayList<Choice> choose(Signal signal) {
-        final ArrayList<WaveModel.Event> events = new ArrayList<>(likes);
-        events.addAll(playEvents);
+    /** What the user has asked to keep out of the wave; the dislikes are added to the events. */
+    private WaveModel.Excluded excludedBy(Signal signal, ArrayList<WaveModel.Event> events) {
         final WaveModel.Excluded excluded = new WaveModel.Excluded();
         excluded.places.addAll(signal.hidden);
         for (MusicJournal.Mark mark : signal.marks) {
@@ -548,12 +957,32 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
                 excluded.artists.add(MusicSong.artistOf(mark.artist));
             }
         }
+        return excluded;
+    }
+
+    private ArrayList<Choice> choose(Signal signal) {
+        final ArrayList<WaveModel.Event> events = new ArrayList<>(likes);
+        events.addAll(playEvents);
+        final WaveModel.Excluded excluded = excludedBy(signal, events);
+        final MusicStorage.Phone phone = signal.offline ? new MusicStorage.Phone() : null;
+        if (phone != null && signal.first != null && !phone.has(signal.first)) {
+            signal.first = null;
+        }
+        final HashMap<Object, MessageObject> playable = new HashMap<>();
         for (WaveModel.Song song : library.songs) {
-            if (trackOf(song.key, signal.hidden) == null) {
+            final MessageObject track = trackOf(song.key, signal.hidden, phone);
+            if (track == null) {
                 excluded.songs.add(song.key);
+            } else {
+                playable.put(song.key, track);
             }
         }
-        final WaveModel model = new WaveModel(library, events, excluded, System.currentTimeMillis(), TimeZone.getDefault(), WaveWeights.CURRENT);
+        final long now = System.currentTimeMillis();
+        final int session = WaveSessions.number(plays, now, WaveWeights.CURRENT);
+        final WaveWeights weights = WaveSessions.formula(session);
+        final Seed from = signal.seed;
+        final WaveModel.Seed seed = from == null ? null : new WaveModel.Seed(from.kind, from.song == null ? null : keyOf(from.song), from.artist, from.place, from.post, from.started);
+        final WaveModel model = new WaveModel(libraryOf(weights), events, excluded, seed, signal.shaken, now, TimeZone.getDefault(), weights);
         if (signal.seeds != null) {
             signal.seeds = WaveChannels.seeds(model, signal.seeds, WaveWeights.CURRENT);
         }
@@ -565,37 +994,178 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             picker.keep(keyOf(song));
         }
         final ArrayList<WaveModel.Song> chosen = new ArrayList<>();
-        final WaveModel.Song first = signal.start ? picker.first() : null;
-        if (first != null) {
-            chosen.add(first);
+        if (signal.start && seed != null) {
+            if (signal.first != null) {
+                picker.keep(keyOf(MusicSong.of(signal.first)));
+            }
+            chosen.addAll(picker.next(signal.first != null ? AHEAD : AHEAD + 1));
+            if (signal.first == null && !hasSide(model, chosen)) {
+                chosen.clear(); // other music under this name would be a lie
+            }
+        } else {
+            final WaveModel.Song first = signal.start ? picker.first() : null;
+            if (first != null) {
+                chosen.add(first);
+            }
+            if (!signal.start || first != null) {
+                chosen.addAll(picker.next(signal.start || signal.keepNext && !signal.kept.isEmpty() ? AHEAD : AHEAD + 1));
+            }
         }
-        if (!signal.start || first != null) {
-            chosen.addAll(picker.next(signal.start || signal.keepNext && !signal.kept.isEmpty() ? AHEAD : AHEAD + 1));
-        }
+        final int special = seed != null ? seed.kind : model.isShaken() ? MusicJournalTable.SHAKEN : 0;
         final ArrayList<Choice> result = new ArrayList<>();
         for (WaveModel.Song song : chosen) {
-            result.add(new Choice(trackOf(song.key, signal.hidden), new Pick(signal.mode, model.taste(model.indexOf(song.key)), song.similar)));
+            final int index = model.indexOf(song.key);
+            final MessageObject track = playable.get(song.key);
+            if (phone != null) {
+                track.mediaExists = true; // the player passes by those it does not know to be on the phone
+            }
+            result.add(new Choice(track, new Pick(signal.mode, model.taste(index), song.similar, special, model.reason(index), weights.version, session)));
         }
         return result;
     }
 
-    /** A copy that may be played, better one that is on the phone; null when all are in hidden places. */
-    private MessageObject trackOf(Object key, HashSet<Long> hidden) {
-        final Copies copy = copies.get(key);
-        MessageObject result = null;
-        for (int i = 0; i < copy.tracks.size(); i++) {
-            final MessageObject track = copy.tracks.get(i);
-            if (hidden.contains(i < copy.ofChats ? track.getDialogId() : 0L)) {
-                continue;
-            }
-            if (track.mediaExists) {
-                return track;
-            }
-            if (result == null) {
-                result = track;
+    /* tracks for the time without the network */
+
+    /** @param failed documents that do not load @param callback on the main thread; gets null when nothing is known of the library yet */
+    void planReserve(ArrayList<MusicReserve.Item> items, HashSet<Long> failed, Utilities.Callback<MusicReserve.Plan> callback) {
+        final Signal signal = new Signal();
+        signal.mode = getMode();
+        signal.shaken = prefs().getLong("wave_shaken", 0);
+        takeBans(signal);
+        final ArrayList<MessageObject> tracks = MediaController.getInstance().getQueue();
+        final int current = Math.max(0, tracks.size() - MediaController.getInstance().getUpNext().size() - 1);
+        for (int i = Math.max(0, current - PLAYED); i < tracks.size(); i++) {
+            (i < current ? signal.played : signal.kept).add(MusicSong.of(tracks.get(i)));
+        }
+        queue.postRunnable(() -> {
+            final MusicReserve.Plan plan = library.songs.isEmpty() ? null : planReserve(signal, items, failed);
+            AndroidUtilities.runOnUIThread(() -> callback.run(plan));
+        });
+    }
+
+    private MusicReserve.Plan planReserve(Signal signal, ArrayList<MusicReserve.Item> items, HashSet<Long> failed) {
+        final WaveWeights weights = WaveWeights.CURRENT;
+        final long now = System.currentTimeMillis();
+        final MusicReserve.Plan result = new MusicReserve.Plan();
+        final ArrayList<WaveModel.Event> events = new ArrayList<>(likes);
+        events.addAll(playEvents);
+        final WaveModel.Excluded excluded = excludedBy(signal, events);
+        final HashSet<Object> inQueue = new HashSet<>();
+        for (MusicSong song : signal.kept) {
+            inQueue.add(keyOf(song));
+        }
+
+        // what is there already
+        final HashMap<Long, MusicReserve.Item> held = new HashMap<>();
+        for (MusicReserve.Item item : items) {
+            held.put(item.documentId, item);
+        }
+        final HashMap<MusicReserve.Item, Object> songOf = new HashMap<>();
+        final HashSet<MusicReserve.Item> shown = new HashSet<>();
+        for (WaveModel.Song song : library.songs) {
+            final Copies copy = copies.get(song.key);
+            for (int i = 0; i < copy.tracks.size(); i++) {
+                final MusicReserve.Item item = held.get(copy.tracks.get(i).getDocument().id);
+                if (item != null) {
+                    songOf.put(item, song.key);
+                    if (!copy.similar && !isHidden(copy, i, signal.hidden) && !excluded.songs.contains(song.key) && !(song.artist != null && excluded.artists.contains(song.artist))) {
+                        shown.add(item);
+                        item.track = copy.tracks.get(i);
+                    }
+                }
             }
         }
+        int count = 0;
+        long bytes = 0;
+        for (MusicReserve.Item item : items) {
+            final Object key = songOf.get(item);
+            boolean played = false, chosen = false;
+            for (int i = plays.size() - 1; i >= 0 && key != null && plays.get(i).time >= item.added; i--) {
+                if (playEvents.get(i).song == key) {
+                    played = true;
+                    chosen |= plays.get(i).mode == MusicJournalTable.WAVE_NONE || plays.get(i).byHand;
+                }
+            }
+            final int fate = WaveFiles.fate(item.added, now, key != null && inQueue.contains(key), shown.contains(item), played, chosen, weights);
+            if (fate == WaveFiles.GIVE) {
+                result.given.add(item);
+            } else if (fate == WaveFiles.DELETE) {
+                result.deleted.add(item);
+            } else {
+                count++;
+                bytes += item.size;
+                if (!item.ready && item.track != null) {
+                    result.unfinished.add(item);
+                }
+            }
+        }
+        if (count >= weights.reserveTracks) {
+            return result;
+        }
+
+        // what the wave would play next of what is not on the phone
+        final MusicStorage.Phone phone = new MusicStorage.Phone();
+        final HashSet<Object> reserved = new HashSet<>(songOf.values());
+        final HashMap<Object, MessageObject> loadable = new HashMap<>();
+        for (WaveModel.Song song : library.songs) {
+            final Copies copy = copies.get(song.key);
+            MessageObject track = null;
+            if (!copy.similar && !inQueue.contains(song.key) && !reserved.contains(song.key) && trackOf(song.key, signal.hidden, phone) == null) {
+                for (int i = 0; i < copy.tracks.size() && track == null; i++) {
+                    final MessageObject other = copy.tracks.get(i);
+                    if (!isHidden(copy, i, signal.hidden) && other.getDocument().access_hash != 0 && !failed.contains(other.getDocument().id) && WaveFiles.isSmall(other.getSize(), weights)) {
+                        track = other;
+                    }
+                }
+            }
+            if (track == null) {
+                excluded.songs.add(song.key);
+            } else {
+                loadable.put(song.key, track);
+            }
+        }
+        final WavePicker picker = new WavePicker(new WaveModel(library, events, excluded, null, signal.shaken, now, TimeZone.getDefault(), weights), signal.mode, new Random());
+        for (MusicSong song : signal.played) {
+            picker.skip(keyOf(song));
+        }
+        for (MusicSong song : signal.kept) {
+            picker.keep(keyOf(song));
+        }
+        final ArrayList<WaveModel.Song> chosen = picker.next(weights.reserveTracks - count);
+        final long[] sizes = new long[chosen.size()];
+        for (int i = 0; i < sizes.length; i++) {
+            sizes[i] = loadable.get(chosen.get(i).key).getSize();
+        }
+        for (int i : WaveFiles.take(sizes, count, bytes, weights)) {
+            result.fresh.add(loadable.get(chosen.get(i).key));
+        }
         return result;
+    }
+
+    /** There is something of the seed or like it. */
+    private static boolean hasSide(WaveModel model, ArrayList<WaveModel.Song> songs) {
+        for (WaveModel.Song song : songs) {
+            if (model.side(model.indexOf(song.key)) != WaveModel.OTHER) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isHidden(Copies copy, int index, HashSet<Long> hidden) {
+        return hidden.contains(index < copy.ofChats ? copy.tracks.get(index).getDialogId() : 0L);
+    }
+
+    /**
+     * A copy that may be played, better one that is on the phone; null when all are in hidden places.
+     *
+     * @param phone null when the network is there; otherwise only what is on the phone is returned
+     */
+    private MessageObject trackOf(Object key, HashSet<Long> hidden, MusicStorage.Phone phone) {
+        final Copies copy = copies.get(key);
+        final int index = WaveFiles.copyOf(copy.tracks.size(), i -> isHidden(copy, i, hidden),
+            i -> phone == null ? copy.tracks.get(i).mediaExists : phone.has(copy.tracks.get(i)), phone != null);
+        return index < 0 ? null : copy.tracks.get(index);
     }
 
     /* files that do not open */
@@ -634,7 +1204,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             }
         }
         if (copy != null && pick != null) {
-            picks.put(copy, new Pick(pick.mode, pick.expected, similar));
+            picks.put(copy, new Pick(pick.mode, pick.expected, similar, pick.special, pick.reason, pick.formula, pick.session));
         }
         MediaController.getInstance().replaceFailed(copy);
     }
@@ -677,6 +1247,8 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
             signal(true, false);
         } else if (isPlaying()) {
             signal(false, true);
+        } else {
+            renewContinuation();
         }
     }
 
@@ -871,6 +1443,7 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
         MusicJournal.onLiked(track, liked);
         if (liked) {
             allow(track);
+            MusicReserve.give(track);
         }
     }
 
@@ -916,9 +1489,12 @@ public final class MusicWave implements NotificationCenter.NotificationCenterDel
 
     /** On log out. */
     void cleanup() {
-        lastSignal++;
+        dropContinuation();
         starting = false;
         onNothing = null;
+        seed = null;
+        seedKnown = true; // the saved one is of the account that leaves
+        firstTrack = null;
         marksOf = 0;
         marks.clear();
         failed.clear();

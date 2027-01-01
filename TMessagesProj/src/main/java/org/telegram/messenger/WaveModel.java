@@ -27,6 +27,12 @@ final class WaveModel {
 
     static final int PLAY = 0, LIKE = 1, PLAYLIST = 2, DISLIKE = 3;
 
+    /** Why a song was chosen, see {@link #reason}. */
+    static final int REASON_LIBRARY = 0, REASON_SEED = 1, REASON_SIMILAR = 2, REASON_NEW = 3, REASON_FORGOTTEN = 4, REASON_ARTIST = 5, REASON_SESSION = 6, REASON_HOURS = 7;
+
+    /** What a song is to the {@link Seed}: of it, like it, or neither. */
+    static final int OWN = 1, RELATED = 2, OTHER = 4;
+
     private static final double DAY = 24 * 60 * 60 * 1000.;
 
     /** A song of the library, all its copies together. */
@@ -42,18 +48,25 @@ final class WaveModel {
         final long date;
         /** Only in similar channels. */
         final boolean similar;
+        /** A sped up or a slowed down version, see {@link MusicSong#altered}. */
+        final boolean altered;
 
         Song(Object key, String artist, long[] places, int[] posts, long date) {
             this(key, artist, places, posts, date, false);
         }
 
         Song(Object key, String artist, long[] places, int[] posts, long date, boolean similar) {
+            this(key, artist, places, posts, date, similar, false);
+        }
+
+        Song(Object key, String artist, long[] places, int[] posts, long date, boolean similar, boolean altered) {
             this.key = key;
             this.artist = artist;
             this.places = places;
             this.posts = posts;
             this.date = date;
             this.similar = similar;
+            this.altered = altered;
         }
     }
 
@@ -75,6 +88,12 @@ final class WaveModel {
         int mode;
         /** The track was of a similar channel. */
         boolean similar;
+        /** The user asked not to count it: it only keeps the song from coming back too soon. */
+        boolean uncounted;
+        /** Nobody was near to hear it. */
+        boolean background;
+        /** As in the journal, 0 when the wave was the usual one. */
+        int special;
 
         Event(int kind, Object song, String artist, long place, long time) {
             this.kind = kind;
@@ -137,6 +156,28 @@ final class WaveModel {
         }
     }
 
+    /** The wave is from a track, an artist or a place. */
+    static final class Seed {
+        /** {@link MusicJournalTable#FROM_TRACK} and others. */
+        final int kind;
+        /** Null when it is not from a track. */
+        final Object song;
+        final String artist;
+        /** 0 when not known. */
+        final long place;
+        final int post;
+        final long started;
+
+        Seed(int kind, Object song, String artist, long place, int post, long started) {
+            this.kind = kind;
+            this.song = song;
+            this.artist = artist;
+            this.place = place;
+            this.post = post;
+            this.started = started;
+        }
+    }
+
     /** What the user keeps out of the wave. */
     static final class Excluded {
         final Set<Object> songs = new HashSet<>();
@@ -167,6 +208,11 @@ final class WaveModel {
         private final double[] power, mean;
         private final int[][] near;
         private final float[][] likeness;
+        /**
+         * Pairs of artists with posts next to each other, sorted: the first artist in the high half, the second one in
+         * the low. There are as many equal ones as there are posts of the two that have the other artist near.
+         */
+        private final long[] nextTo;
 
         Library(List<Song> songs, Set<Long> ownPlaylists, WaveWeights weights) {
             this.songs = songs;
@@ -236,6 +282,89 @@ final class WaveModel {
                 }
                 mean[artist] = artists < 2 || power[artist] == 0 ? 0 : Math.max(0, sum / Math.sqrt(power[artist]) - 1) / (artists - 1);
             }
+            nextTo = weights.nearPostsLikeness > 0 ? findNextTo() : new long[0];
+        }
+
+        private long[] findNextTo() {
+            final int[] sizes = new int[placeArtists.length];
+            for (int[] places : songPlaces) {
+                for (int place : places) {
+                    sizes[place]++;
+                }
+            }
+            // by place: the post in the high half, the artist in the low
+            final long[][] posts = new long[sizes.length][];
+            int total = 0;
+            for (int place = 0; place < sizes.length; place++) {
+                posts[place] = new long[sizes[place]];
+                total += sizes[place];
+            }
+            for (int song = 0; song < songPlaces.length; song++) {
+                for (int i = 0; i < songPlaces[song].length; i++) {
+                    final int place = songPlaces[song][i];
+                    posts[place][--sizes[place]] = pair(songs.get(song).posts[i], songArtist[song]);
+                }
+            }
+            final int reach = weights.nearPosts;
+            final long[] result = new long[total * reach * 4];
+            final int[] seen = new int[reach * 2];
+            int count = 0;
+            for (long[] of : posts) {
+                Arrays.sort(of);
+                for (int i = 0; i < of.length; i++) {
+                    final int artist = (int) of[i];
+                    int found = 0;
+                    for (int j = Math.max(0, i - reach); artist >= 0 && j < Math.min(of.length, i + reach + 1); j++) {
+                        final int other = (int) of[j];
+                        boolean isNew = other >= 0 && other != artist;
+                        for (int k = 0; k < found && isNew; k++) {
+                            isNew = seen[k] != other;
+                        }
+                        if (isNew) {
+                            seen[found++] = other;
+                            result[count++] = pair(artist, other);
+                            result[count++] = pair(other, artist);
+                        }
+                    }
+                }
+            }
+            final long[] sorted = Arrays.copyOf(result, count);
+            Arrays.sort(sorted);
+            return sorted;
+        }
+
+        private static long pair(int high, int low) {
+            return (long) high << 32 | low & 0xFFFFFFFFL;
+        }
+
+        /** What is added to the likeness of the artist to the others: the part of the posts of both that are near to each other. */
+        private double[] ofNextTo(int artist) {
+            final double[] result = new double[power.length];
+            int i = Arrays.binarySearch(nextTo, pair(artist, 0));
+            if (i < 0) {
+                i = -i - 1;
+            }
+            while (i > 0 && nextTo[i - 1] == pair(artist, 0)) {
+                i--;
+            }
+            for (; i < nextTo.length && nextTo[i] >> 32 == artist; i++) {
+                result[(int) nextTo[i]]++;
+            }
+            final int own = postsOf(artist);
+            for (int other = 0; other < result.length; other++) {
+                if (result[other] > 0) {
+                    result[other] *= weights.nearPostsLikeness / (own + postsOf(other));
+                }
+            }
+            return result;
+        }
+
+        private int postsOf(int artist) {
+            int result = 0;
+            for (int count : artistCounts[artist]) {
+                result += count;
+            }
+            return result;
         }
 
         private void findNear(int artist) {
@@ -245,6 +374,7 @@ final class WaveModel {
                     common[other] += placePower[place];
                 }
             }
+            final double[] nextTo = ofNextTo(artist);
             final int[] found = new int[common.length];
             final float[] values = new float[common.length];
             int count = 0;
@@ -253,10 +383,9 @@ final class WaveModel {
                     continue;
                 }
                 final double expected = (mean[artist] + mean[other]) / 2;
-                if (expected >= 1 - 1e-9) {
-                    continue; // everyone is in the same places: says nothing
-                }
-                final double value = (common[other] / Math.sqrt(power[artist] * power[other]) - expected) / (1 - expected);
+                // when everyone is in the same places, that says nothing
+                final double together = expected >= 1 - 1e-9 ? 0 : (common[other] / Math.sqrt(power[artist] * power[other]) - expected) / (1 - expected);
+                final double value = Math.min(1, together + nextTo[other]);
                 if (value > weights.minLikeness) {
                     found[count] = other;
                     values[count++] = (float) value;
@@ -345,21 +474,21 @@ final class WaveModel {
     /** Plays of an artist in the current day, to keep them all under the limit. */
     private static final class ArtistDay {
         long day = Long.MIN_VALUE;
-        double raw, scale = 1, weight, rated;
-        int hoursCount;
+        double raw, scale = 1, weight, rated, hoursCount;
         double hoursScale = 1, hoursWeight, hoursRated;
         final ArrayList<double[]> places = new ArrayList<>();
     }
 
     private static final class Heard {
         final int artist, place, post;
-        final double rating;
+        final double rating, weight;
 
-        Heard(int artist, int place, int post, double rating) {
+        Heard(int artist, int place, int post, double rating, double weight) {
             this.artist = artist;
             this.place = place;
             this.post = post;
             this.rating = rating;
+            this.weight = weight;
         }
     }
 
@@ -379,7 +508,9 @@ final class WaveModel {
     /** Where an artist that is not in the library was heard, by the number after the library. */
     private final int[] morePlaceOf;
     private final boolean[] known;
-    private final long[] lastPlay, lastEarlySkip;
+    /** Liked or in a playlist of the user. */
+    private final boolean[] chosen;
+    private final long[] lastPlay, lastEarlySkip, lastUncounted;
     private final double[] tired;
     private final boolean[] banned;
     private long firstPlay;
@@ -387,20 +518,44 @@ final class WaveModel {
     private final ArrayDeque<Heard> session = new ArrayDeque<>();
     /** By mode: groups of the latest tracks of the wave. */
     private final ArrayList<ArrayDeque<Integer>> waveGroups = new ArrayList<>();
+    private final Seed seed;
+    /** Numbers in the library, -1 when there is none. */
+    private final int seedSong, seedArtist, seedPlace;
+    /** What was heard before this is not of the session, 0 when the wave was not shaken. */
+    private final long shaken;
+    private final boolean isShaken;
+    /** While the wave is a special one its shares are kept apart: since when, 0 when it is the usual one. */
+    private final long specialSince;
+    private final ArrayDeque<Integer> specialGroups = new ArrayDeque<>();
+    /** Whether the latest tracks were of the seed itself. */
+    private final ArrayDeque<Boolean> seedPicks = new ArrayDeque<>();
     /** The latest one first. */
     private final ArrayDeque<String> lastArtists = new ArrayDeque<>();
 
     /** By song of the library. */
     private final double[] taste, score;
+    /** Parts of the score, and how much a song is like the seed. */
+    private final float[] ofSession, ofHours, ofSeed;
     private final int[] group;
     private final double[] artistTaste;
 
     /** @param events in any order; those of songs out of the library count for their artists and channels */
     WaveModel(Library library, List<Event> events, Excluded excluded, long now, TimeZone zone, WaveWeights weights) {
+        this(library, events, excluded, null, 0, now, zone, weights);
+    }
+
+    /** @param seed null for the usual wave @param shaken when the user asked to forget the session, 0 when never */
+    WaveModel(Library library, List<Event> events, Excluded excluded, Seed seed, long shaken, long now, TimeZone zone, WaveWeights weights) {
         this.library = library;
+        this.seed = seed;
+        this.shaken = shaken;
         this.now = now;
         this.zone = zone;
         this.weights = weights;
+
+        seedSong = seed == null ? -1 : numberOf(library.songIds, seed.song);
+        seedArtist = seed == null ? -1 : numberOf(library.artistIds, seed.artist);
+        seedPlace = seed == null ? -1 : numberOf(library.placeIds, seed.place);
 
         final ArrayList<Event> sorted = new ArrayList<>(events);
         Collections.sort(sorted, (a, b) -> Long.compare(a.time, b.time));
@@ -422,21 +577,37 @@ final class WaveModel {
         morePlaceOf = new int[moreArtists.size()];
         Arrays.fill(morePlaceOf, -1);
         known = new boolean[songCount];
+        chosen = new boolean[songCount];
         lastPlay = new long[songCount];
         lastEarlySkip = new long[songCount];
+        lastUncounted = new long[songCount];
         tired = new double[songCount];
         for (int mode = 0; mode <= MODE_UNKNOWN; mode++) {
             waveGroups.add(new ArrayDeque<>());
         }
+        int sinceShaken = 0;
+        for (Event event : sorted) {
+            sinceShaken += shaken != 0 && event.mode > 0 && event.time >= shaken ? 1 : 0;
+        }
+        isShaken = shaken != 0 && sinceShaken < weights.shakenTracks;
+        specialSince = seed != null ? seed.started : isShaken ? shaken : 0;
 
         replay(sorted, songs, artists, places, excluded);
 
         artistTaste = new double[library.artistIds.size()];
         taste = new double[library.songs.size()];
         score = new double[taste.length];
+        ofSession = new float[taste.length];
+        ofHours = new float[taste.length];
+        ofSeed = new float[taste.length];
         group = new int[taste.length];
         banned = new boolean[taste.length];
         count(excluded);
+    }
+
+    private static int numberOf(HashMap<?, Integer> ids, Object key) {
+        final Integer number = ids.get(key);
+        return number == null ? -1 : number;
     }
 
     private static <K> int id(HashMap<K, Integer> library, HashMap<K, Integer> more, K key) {
@@ -459,7 +630,7 @@ final class WaveModel {
             final long time = Math.min(event.time, now);
             if (event.kind == LIKE || event.kind == PLAYLIST) {
                 final boolean like = event.kind == LIKE;
-                known[song] = true;
+                known[song] = chosen[song] = true;
                 songSums.keep(song, like ? weights.likeSong : weights.playlistSong);
                 if (artist >= 0) {
                     artistSums.keep(artist, like ? weights.likeArtist : weights.playlistArtist);
@@ -481,6 +652,21 @@ final class WaveModel {
                 continue;
             }
 
+            if (event.mode > 0 && event.mode < waveGroups.size()) {
+                final int played = event.similar && !known[song] ? SIMILAR : groupAt(song, time);
+                if (specialSince != 0 && time >= specialSince) {
+                    push(specialGroups, played, weights.window);
+                    push(seedPicks, isOfSeed(song, artist, place), weights.window);
+                } else if (event.special == 0) {
+                    push(waveGroups.get(event.mode), played, weights.window);
+                }
+            }
+            // ArrayDeque takes no null
+            push(lastArtists, event.artist == null ? "" : event.artist, weights.artistGaps[0]);
+            if (event.uncounted) {
+                lastUncounted[song] = time;
+                continue;
+            }
             if (firstPlay == 0) {
                 firstPlay = time;
             }
@@ -488,27 +674,25 @@ final class WaveModel {
             if (!inSession) {
                 session.clear();
             }
-            if (event.mode > 0 && event.mode < waveGroups.size()) {
-                push(waveGroups.get(event.mode), event.similar && !known[song] ? SIMILAR : groupAt(song, time), weights.window);
-            }
-            // ArrayDeque takes no null
-            push(lastArtists, event.artist == null ? "" : event.artist, weights.artistGaps[0]);
 
             final double rating = event.rating(weights);
             final boolean isDisliked = event.end == MusicJournal.END_DISLIKED && excluded.songs.contains(event.song);
             final double seen = isDisliked ? -1 : rating;
+            final double share = event.background ? weights.backgroundWeight : 1;
             if (!Double.isNaN(seen)) {
-                push(session, new Heard(artist, place, event.post, seen), weights.sessionSize);
+                if (time >= shaken) {
+                    push(session, new Heard(artist, place, event.post, seen, share), weights.sessionSize);
+                }
                 if (artist >= 0 && isDay(time) == isDay) {
-                    addHours(artist, time, seen - tasteAt(song, artist, place, time));
+                    addHours(artist, time, share, seen - tasteAt(song, artist, place, time));
                 }
             }
             if (!Double.isNaN(rating)) {
                 final boolean heard = event.isHeard(weights);
                 if (!known[song]) {
                     if (!event.similar) { // those do not play where this share is used
-                        newAll = newAll * weights.newFade + 1;
-                        newHeard = newHeard * weights.newFade + (heard ? 1 : 0);
+                        newAll = newAll * weights.newFade + share;
+                        newHeard = newHeard * weights.newFade + (heard ? share : 0);
                     }
                     known[song] = true;
                 }
@@ -518,11 +702,13 @@ final class WaveModel {
                     weight += weights.replay;
                     rated += weights.replay;
                 }
+                weight *= share;
+                rated *= share;
                 final double fade = songSums.fade(time);
                 songSums.add(song, weight * fade, rated * fade);
                 addPlay(artist, place, time, weight, rated);
                 if (heard) {
-                    tired[song] += Math.pow(0.5, (now - time) / (weights.fatigueHalfLife * DAY));
+                    tired[song] += share * Math.pow(0.5, (now - time) / (weights.fatigueHalfLife * DAY));
                 }
             }
             if (event.isEarlySkip(weights)) {
@@ -547,15 +733,15 @@ final class WaveModel {
         return days[artist];
     }
 
-    /** @param surprise how much better the play went than expected */
-    private void addHours(int artist, long time, double surprise) {
+    /** @param share what the play weighs @param surprise how much better it went than expected */
+    private void addHours(int artist, long time, double share, double surprise) {
         final ArtistDay day = dayOf(artist, time);
         hoursWeight[artist] -= day.hoursWeight * day.hoursScale;
         hoursRated[artist] -= day.hoursRated * day.hoursScale;
-        final double weight = Math.pow(0.5, (now - time) / (weights.hoursHalfLife * DAY));
+        final double weight = share * Math.pow(0.5, (now - time) / (weights.hoursHalfLife * DAY));
         day.hoursWeight += weight;
         day.hoursRated += weight * surprise;
-        day.hoursScale = Math.min(1, weights.hoursDayLimit / ++day.hoursCount);
+        day.hoursScale = Math.min(1, weights.hoursDayLimit / (day.hoursCount += share));
         hoursWeight[artist] += day.hoursWeight * day.hoursScale;
         hoursRated[artist] += day.hoursRated * day.hoursScale;
     }
@@ -695,6 +881,9 @@ final class WaveModel {
             }
         }
 
+        final float[] alikeSeed = seed == null ? null : alikeSeed(artists);
+        final Heard heardSeed = seed == null ? null : new Heard(seedArtist, seed.kind == MusicJournalTable.FROM_TRACK ? seedPlace : -1, seed.post, 1, 1);
+
         for (int song = 0; song < taste.length; song++) {
             final Song info = library.songs.get(song);
             final int artist = library.songArtist[song];
@@ -711,9 +900,16 @@ final class WaveModel {
             group[song] = groupAt(song, now);
 
             final double artistData = artist < 0 ? 0 : artistSums.weight(artist, 1);
+            if (seed != null) {
+                ofSeed[song] = (float) (seed.kind == MusicJournalTable.FROM_PLACE && isOfSeed(song, artist, -1) ? weights.samePlace : likeTo(heardSeed, alikeSeed, song, artist));
+            }
+            final double fits = weights.session * sessionOf(song, artist, heard, alike);
+            final double atThisTime = artist < 0 ? 0 : weights.hours * hoursSum[artist] / (hoursTotal[artist] + weights.hoursPrior);
+            ofSession[song] = (float) fits;
+            ofHours[song] = (float) atThisTime;
             double value = taste[song];
-            value += weights.session * sessionOf(song, artist, heard, alike);
-            value += artist < 0 ? 0 : weights.hours * hoursSum[artist] / (hoursTotal[artist] + weights.hoursPrior);
+            value += fits;
+            value += atThisTime;
             value -= weights.fatigue * (1 - Math.exp(-tired[song] / weights.fatigueScale));
             if (group[song] == FORGOTTEN) {
                 value += weights.forgotten * Math.min(1, ((now - lastPlay[song]) / DAY - weights.forgottenAfter) / weights.forgottenFull);
@@ -728,7 +924,9 @@ final class WaveModel {
 
             banned[song] = excluded.songs.contains(info.key) || info.artist != null && excluded.artists.contains(info.artist)
                 || lastPlay[song] != 0 && now - lastPlay[song] < weights.songGap
+                || lastUncounted[song] != 0 && now - lastUncounted[song] < weights.songGap
                 || lastEarlySkip[song] != 0 && now - lastEarlySkip[song] < weights.earlySkipGap
+                || weights.skipAltered && info.altered && !chosen[song]
                 || isOnlyIn(info.places, excluded.places);
         }
     }
@@ -742,24 +940,72 @@ final class WaveModel {
         return places.length > 0;
     }
 
-    /** How well songs like this one go now. */
+    /** How well songs like this one go now. The seed is as a song that is always heard last and to the end. */
     private double sessionOf(int song, int artist, Heard[] heard, float[][] alike) {
-        final int[] places = library.songPlaces[song], posts = library.songs.get(song).posts;
-        double sum = 0, total = weights.sessionPrior, value = 1;
+        double sum = ofSeed[song], total = weights.sessionPrior + ofSeed[song], value = 1;
         for (int i = 0; i < heard.length; i++, value *= weights.sessionFade) {
-            double like = 0;
-            if (artist >= 0) {
-                like = heard[i].artist == artist ? weights.sameArtist : alike[i] == null ? 0 : weights.likeArtists * alike[i][artist];
-            }
-            for (int j = 0; j < places.length; j++) {
-                if (places[j] == heard[i].place) {
-                    like = Math.max(like, weights.samePlace * Math.exp(-Math.abs(posts[j] - heard[i].post) / weights.placeSpread));
-                }
-            }
-            sum += value * heard[i].rating * like;
-            total += value * like;
+            final double like = likeTo(heard[i], alike[i], song, artist);
+            sum += value * heard[i].weight * heard[i].rating * like;
+            total += value * heard[i].weight * like;
         }
         return sum / total;
+    }
+
+    /** @param alike likeness of all artists to the one that was heard, null when it is not in the library */
+    private double likeTo(Heard heard, float[] alike, int song, int artist) {
+        final int[] places = library.songPlaces[song], posts = library.songs.get(song).posts;
+        double like = 0;
+        if (artist >= 0) {
+            like = heard.artist == artist ? weights.sameArtist : alike == null ? 0 : weights.likeArtists * alike[artist];
+        }
+        for (int j = 0; j < places.length; j++) {
+            if (places[j] == heard.place) {
+                like = Math.max(like, weights.samePlace * Math.exp(-Math.abs(posts[j] - heard.post) / weights.placeSpread));
+            }
+        }
+        return like;
+    }
+
+    /* the seed */
+
+    /** Likeness of all artists to the artist of the seed, or to the closest one of its place. */
+    private float[] alikeSeed(int artists) {
+        final float[] result = new float[artists];
+        final boolean ofPlace = seed.kind == MusicJournalTable.FROM_PLACE;
+        final int[] from = ofPlace ? seedPlace < 0 ? new int[0] : library.placeArtists[seedPlace] : seedArtist < 0 ? new int[0] : new int[]{seedArtist};
+        for (int artist : from) {
+            final int[] near = library.near(artist);
+            for (int i = 0; i < near.length; i++) {
+                result[near[i]] = Math.max(result[near[i]], library.likeness[artist][i]);
+            }
+        }
+        if (ofPlace) {
+            for (int artist : from) {
+                result[artist] = 1;
+            }
+        }
+        return result;
+    }
+
+    /** @param place where it was heard, for a song that is not in the library any more */
+    private boolean isOfSeed(int song, int artist, int place) {
+        if (seed == null) {
+            return false;
+        }
+        if (seed.kind == MusicJournalTable.FROM_TRACK) {
+            return song == seedSong;
+        }
+        if (seed.kind == MusicJournalTable.FROM_ARTIST) {
+            return artist >= 0 && artist == seedArtist;
+        }
+        if (seedPlace >= 0 && song < library.songPlaces.length) {
+            for (int other : library.songPlaces[song]) {
+                if (other == seedPlace) {
+                    return true;
+                }
+            }
+        }
+        return place >= 0 && place == seedPlace;
     }
 
     /* results */
@@ -788,6 +1034,50 @@ final class WaveModel {
         return banned[song];
     }
 
+    boolean hasSeed() {
+        return seed != null;
+    }
+
+    /** {@link #OWN}, {@link #RELATED} or {@link #OTHER}. */
+    int side(int song) {
+        // less than this is a likeness of artists that says nothing
+        return isOfSeed(song, library.songArtist[song], -1) ? OWN : ofSeed[song] >= weights.likeArtists * weights.minLikeness ? RELATED : OTHER;
+    }
+
+    /** What part of the wave should be of the seed itself. */
+    double seedShare() {
+        return seed.kind == MusicJournalTable.FROM_ARTIST ? weights.seedArtistShare : seed.kind == MusicJournalTable.FROM_PLACE ? weights.seedPlaceShare : 0;
+    }
+
+    /** The user wants to hear the same artist often. */
+    boolean isFromArtist() {
+        return seed != null && seed.kind == MusicJournalTable.FROM_ARTIST;
+    }
+
+    /** Whether the latest tracks since the wave is from the seed were of the seed itself, the last one first. */
+    List<Boolean> seedPicks() {
+        return new ArrayList<>(seedPicks);
+    }
+
+    /** The session was forgotten not long ago. */
+    boolean isShaken() {
+        return isShaken;
+    }
+
+    /** The one reason to name: what the wave is from, then the group of the song, then the largest part of its score. */
+    int reason(int song) {
+        if (seed != null && side(song) != OTHER) {
+            return REASON_SEED;
+        }
+        if (group[song] != FAMILIAR) {
+            return group[song] == SIMILAR ? REASON_SIMILAR : group[song] == NEW ? REASON_NEW : REASON_FORGOTTEN;
+        }
+        final int artist = library.songArtist[song];
+        final double loved = artist < 0 ? 0 : artistTaste[artist] - weights.placePriorSum / weights.placePrior;
+        final double most = Math.max(loved, Math.max(ofSession[song], ofHours[song]));
+        return most < weights.reasonMin ? REASON_LIBRARY : most == loved ? REASON_ARTIST : most == ofSession[song] ? REASON_SESSION : REASON_HOURS;
+    }
+
     double artistTaste(String artist) {
         return artistTaste[library.artistIds.get(artist)];
     }
@@ -809,7 +1099,7 @@ final class WaveModel {
 
     /** Groups of the latest tracks of the wave in this mode, the last one first. */
     List<Integer> waveGroups(int mode) {
-        return new ArrayList<>(waveGroups.get(mode));
+        return new ArrayList<>(specialSince != 0 ? specialGroups : waveGroups.get(mode));
     }
 
     /** Artists of the latest tracks, the last one first; empty when not known. */

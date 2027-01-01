@@ -20,6 +20,9 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
+import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.Utilities;
+
 /**
  * Musigram: the sea behind the wave. Under the player it is the same for all modes and moves while the music plays. Before
  * the music the chosen mode is its weather: how high the water is, how large the waves are and what color they have.
@@ -47,6 +50,13 @@ class WaveView extends View {
     /** The sea is slow: its reflection in the glass does not need every frame. */
     private static final int GLASS_EVERY = 32;
 
+    /** A splash, all in dp: height, width of its wave, how far it goes in a second; and the milliseconds it lasts. */
+    private static final float SPLASH_HEIGHT = 30, SPLASH_WIDTH = 46, SPLASH_SPEED = 260;
+    private static final long SPLASH_TIME = 1400;
+    private static final int SPLASH_STEP = 4;
+    /** Milliseconds in which the waves come most of the way to their new places. */
+    private static final float STIR_TIME = 320;
+
     private final Paint background = new Paint(), paint = new Paint(Paint.ANTI_ALIAS_FLAG), over = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path[] paths = new Path[LINES.length];
     /** Heights the paths were made for. */
@@ -68,6 +78,14 @@ class WaveView extends View {
     private float heights = 1, rise, rate = 1, surface = -1, surfaceTo;
     /** The color of the water in parts, so that it can come closer to the new one little by little. */
     private final float[] water = new float[4];
+
+    private final Path splashPath = new Path();
+    private float splashX;
+    private long splashAt;
+    /** By line: how much higher it is and how far it has moved since the waves were stirred, now and in the end. */
+    private final float[] stirHeight = new float[LINES.length], stirHeightTo = new float[LINES.length];
+    private final float[] stirShift = new float[LINES.length], stirShiftTo = new float[LINES.length];
+    private boolean stirring;
 
     /** @param onMoved the glass over the sea has to be drawn again */
     WaveView(Context context, Runnable onMoved) {
@@ -132,6 +150,39 @@ class WaveView extends View {
         }
     }
 
+    /** The answer to a like: two waves go away from the heart. @param x of the heart */
+    void splash(float x) {
+        if (!isOff() && SharedConfig.animationsEnabled()) {
+            splashX = x;
+            splashAt = SystemClock.elapsedRealtime();
+            invalidate();
+        }
+    }
+
+    /** The answer to a skip: the waves go to other places and get other heights. */
+    void stir() {
+        if (isOff() || !SharedConfig.animationsEnabled()) {
+            return;
+        }
+        for (int i = 0; i < LINES.length; i++) {
+            stirHeightTo[i] = -0.3f + 0.6f * Utilities.random.nextFloat();
+            stirShiftTo[i] += (0.25f + 0.25f * Utilities.random.nextFloat()) * (Utilities.random.nextBoolean() ? 1 : -1);
+        }
+        stirring = true;
+        invalidate();
+    }
+
+    private void stir(float passed) {
+        final float part = 1 - (float) Math.exp(-passed / STIR_TIME);
+        float left = 0;
+        for (int i = 0; i < LINES.length; i++) {
+            stirHeight[i] += (stirHeightTo[i] - stirHeight[i]) * part;
+            stirShift[i] += (stirShiftTo[i] - stirShift[i]) * part;
+            left = Math.max(left, Math.max(Math.abs(stirHeightTo[i] - stirHeight[i]), Math.abs(stirShiftTo[i] - stirShift[i])));
+        }
+        stirring = left > 0.002f;
+    }
+
     boolean isMoving() {
         return running || speed > 0;
     }
@@ -194,7 +245,7 @@ class WaveView extends View {
     /* the lines now */
 
     private float heightOf(int line) {
-        return isOff() ? 0 : dpf2(lerp(LINES[line][1], START_LINES[line][0] * heights, start));
+        return isOff() ? 0 : dpf2(lerp(LINES[line][1] * (1 + stirHeight[line]), START_LINES[line][0] * heights, start));
     }
 
     private float middleOf(int line) {
@@ -215,7 +266,7 @@ class WaveView extends View {
 
     /** From 0 to 1: how far the line has gone along its length. */
     private float shiftOf(int line) {
-        final float shift = time / LINES[line][3];
+        final float shift = time / LINES[line][3] + stirShift[line];
         return shift - (float) Math.floor(shift);
     }
 
@@ -277,9 +328,12 @@ class WaveView extends View {
         if (weather >= 0) {
             changeWeather(1 - (float) Math.exp(-passed / WEATHER_TIME));
         }
+        if (stirring) {
+            stir(passed);
+        }
         time += passed / 1000 * speed * lerp(1, rate, start);
         drawSea(canvas);
-        final boolean moving = isMoving();
+        final boolean moving = isMoving() || stirring || splashAt != 0;
         // a still sea is drawn only when it is new or lost its display list, as on the way back from another tab: the glass lost its picture too
         if (!moving || now - lastMove >= GLASS_EVERY) {
             lastMove = now;
@@ -290,6 +344,25 @@ class WaveView extends View {
         } else {
             lastFrame = 0;
         }
+    }
+
+    /** The line as {@link #updatePath} makes it, with the splash on it, in the coordinates of the view. */
+    private Path splashPath(int line, long passed) {
+        final float height = heightOf(line), middle = middleOf(line), length = dp(LINES[line][0]), shift = shiftOf(line);
+        final float part = passed / (float) SPLASH_TIME, far = dpf2(SPLASH_SPEED) * passed / 1000, width = dpf2(SPLASH_WIDTH);
+        final float high = dpf2(SPLASH_HEIGHT) * Math.min(1, part * 8) * (1 - part) * (1 - part);
+        splashPath.rewind();
+        final int step = dp(SPLASH_STEP), end = getWidth() + step;
+        splashPath.moveTo(0, getHeight() * 1.5f);
+        for (int x = 0; x <= end; x += step) {
+            final float at = x / length - shift, along = (at - (float) Math.floor(at)) * 2;
+            final float half = along < 1 ? along : along - 1, wave = 4 * height * half * (1 - half);
+            final float from = (Math.abs(x - splashX) - far) / width;
+            splashPath.lineTo(x, middle + (along < 1 ? -wave : wave) - high * (float) (Math.exp(-from * from) * Math.cos(from * 2)));
+        }
+        splashPath.lineTo(end, getHeight() * 1.5f);
+        splashPath.close();
+        return splashPath;
     }
 
     /** The sea as it is now, here and under the glass. */
@@ -312,8 +385,14 @@ class WaveView extends View {
         if (shown == 0 || getHeight() == 0) {
             return;
         }
-        updatePath(line);
         paint.setColor(ColorUtils.setAlphaComponent(color, shown));
+        final long splash = splashAt == 0 ? SPLASH_TIME : SystemClock.elapsedRealtime() - splashAt;
+        if (splash < SPLASH_TIME) {
+            canvas.drawPath(splashPath(line, splash), paint);
+            return;
+        }
+        splashAt = 0;
+        updatePath(line);
         canvas.save();
         canvas.translate(shiftOf(line) * dp(LINES[line][0]), middleOf(line));
         canvas.drawPath(paths[line], paint);

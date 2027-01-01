@@ -12,6 +12,8 @@ import android.widget.TextView;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MusicController;
 import org.telegram.messenger.MusicCrossfade;
+import org.telegram.messenger.MusicReserve;
+import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.MusicHoldSpeed;
 import org.telegram.messenger.MusicUpdate;
 import org.telegram.messenger.NotificationCenter;
@@ -22,6 +24,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.DataSettingsActivity;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.LoginActivity;
@@ -193,6 +196,11 @@ public class MusicProfileFragment extends MusicFragment {
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_phone, getString(R.string.MusigramLocal), "", () -> navigation().presentFragment(MusicSourceFragment.ofLocal())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_journal, getString(R.string.MusigramJournal), "", () -> navigation().presentFragment(new MusicJournalFragment())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_dislike, getString(R.string.MusigramWaveHidden), "", () -> navigation().presentFragment(new MusicWaveHiddenFragment())));
+        items.add(MusicListView.Item.setting(1, R.drawable.musigram_wave, getString(R.string.MusigramWaveAfter), getString(MusicWave.isAfterPlaylists() ? R.string.MusigramOn : R.string.MusigramOff), () -> {
+            MusicWave.setAfterPlaylists(!MusicWave.isAfterPlaylists());
+            updateList();
+        }));
+        items.add(MusicListView.Item.setting(1, R.drawable.musigram_wave, getString(R.string.MusigramReserve), getString(MusicReserve.isOn() ? R.string.MusigramOn : R.string.MusigramOff), this::toggleReserve));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_download, getString(R.string.MusigramDownloads), "", () -> navigation().presentFragment(new MusicStorageFragment())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_equalizer, getString(R.string.MusigramSound), "", () -> navigation().presentFragment(new MusicSoundFragment())));
         items.add(MusicListView.Item.setting(1, R.drawable.musigram_timer, getString(R.string.MusigramSleep), sleep == 0 ? getString(R.string.MusigramOff) : formatString(R.string.MusigramMinutes, sleep), () -> showSleepTimer(getContext())));
@@ -212,6 +220,12 @@ public class MusicProfileFragment extends MusicFragment {
         items.add(MusicListView.Item.setting(4, R.drawable.musigram_heart, getString(R.string.MusigramSupport), "Boosty", () -> Browser.openUrl(getParentActivity(), SUPPORT)));
         items.add(MusicListView.Item.text(getString(R.string.MusigramAbout)));
         return items;
+    }
+
+    private void toggleReserve() {
+        MusicReserve.setOn(!MusicReserve.isOn());
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(MusicReserve.isOn() ? R.string.MusigramReserveOn : R.string.MusigramReserveOff)).show();
+        updateList();
     }
 
     static void showSleepTimer(Context context) {

@@ -8,6 +8,7 @@ import org.telegram.messenger.DownloadController;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.MusicStorage;
 import org.telegram.messenger.Utilities;
 
 import java.io.File;
@@ -40,19 +41,12 @@ final class TrackDownload implements DownloadController.FileDownloadProgressList
     /* the file */
 
     static File fileOf(MessageObject track) {
-        if (track.messageOwner.attachPath != null && !track.messageOwner.attachPath.isEmpty()) {
-            final File local = new File(track.messageOwner.attachPath);
-            if (local.exists()) {
-                return local;
-            }
-        }
-        return FileLoader.getInstance(track.currentAccount).getPathToMessage(track.messageOwner);
+        return MusicStorage.fileOf(track);
     }
 
     /** Reads the disk: not for the UI thread. */
     static boolean isReady(MessageObject track) {
-        final File file = fileOf(track);
-        return file != null && file.isFile() && (!TrackActions.isOnServer(track) || file.length() >= track.getSize());
+        return MusicStorage.isReady(track);
     }
 
     /** Work with the files of the tracks, off the UI thread. */

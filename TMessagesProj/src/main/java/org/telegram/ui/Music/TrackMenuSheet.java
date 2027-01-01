@@ -13,6 +13,7 @@ import android.widget.TextView;
 
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MusicController;
+import org.telegram.messenger.MusicReserve;
 import org.telegram.messenger.MusicSimilar;
 import org.telegram.messenger.MusicWave;
 import org.telegram.messenger.R;
@@ -90,6 +91,13 @@ class TrackMenuSheet extends BottomSheet {
                 row(R.drawable.msg_delete, R.string.MusigramRemoveTrack, () -> actions.removeFromArtist(track));
             }
         }
+        final MusicWave wave = MusicWave.getInstance(track.currentAccount);
+        if (wave.canStartFromTrack(track)) {
+            row(R.drawable.musigram_wave, R.string.MusigramWaveFromTrack, () -> actions.startWaveFrom(track, false));
+        }
+        if (wave.canStartFromArtist(track)) {
+            row(R.drawable.musigram_wave, R.string.MusigramWaveFromArtist, () -> actions.startWaveFrom(track, true));
+        }
         if (MusicWave.getInstance(track.currentAccount).isDisliked(track)) {
             row(R.drawable.musigram_wave, R.string.MusigramWaveOn, () -> actions.allowInWave(track));
         } else {
@@ -106,7 +114,7 @@ class TrackMenuSheet extends BottomSheet {
             // the track that plays is loaded for playing: that is not to be cancelled here
             final boolean canCancel = !MusicUi.isCurrent(track);
             downloadCell = row(R.drawable.musigram_download, R.string.MusigramDownload, () -> {
-                if (download.state() == TrackDownload.READY) {
+                if (download.state() == TrackDownload.READY && !MusicReserve.has(track)) {
                     actions.removeDownload(track);
                 } else if (download.state() == TrackDownload.LOADING && canCancel) {
                     actions.cancelDownload(track);
@@ -114,7 +122,7 @@ class TrackMenuSheet extends BottomSheet {
                     actions.downloadOrTell(track);
                 }
             });
-            download = new TrackDownload(() -> updateDownload(canCancel));
+            download = new TrackDownload(() -> updateDownload(track, canCancel));
             download.set(track);
             download.attach();
         }
@@ -129,11 +137,14 @@ class TrackMenuSheet extends BottomSheet {
         setCustomView(scroll);
     }
 
-    private void updateDownload(boolean canCancel) {
+    private void updateDownload(MessageObject track, boolean canCancel) {
         if (download == null) {
             return;
         }
-        if (download.state() == TrackDownload.READY) {
+        if (MusicReserve.has(track)) {
+            // the wave has loaded it for itself: the user may want to have it
+            downloadCell.setText(getString(R.string.MusigramDownload));
+        } else if (download.state() == TrackDownload.READY) {
             downloadCell.setText(getString(R.string.MusigramDownloaded));
         } else if (download.state() == TrackDownload.LOADING) {
             final int percent = Math.round(download.progress() * 100);

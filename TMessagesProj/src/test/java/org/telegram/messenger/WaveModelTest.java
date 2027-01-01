@@ -19,6 +19,9 @@ public class WaveModelTest {
     /** Noon. */
     private static final long NOW = 20_000 * DAY + 12 * HOUR;
     private static final WaveWeights WEIGHTS = WaveWeights.CURRENT;
+    /** The likeness of artists counted by hand is without what version 3 has added to it. */
+    private static final WaveWeights BEFORE = WaveWeights.previous();
+    private WaveWeights weights = WEIGHTS;
 
     private final ArrayList<WaveModel.Song> songs = new ArrayList<>();
     private final ArrayList<WaveModel.Event> events = new ArrayList<>();
@@ -59,6 +62,7 @@ public class WaveModelTest {
 
     @Test
     public void tasteGoesFromChannelToArtistToSong() {
+        weights = BEFORE;
         song("s", "a", 1);
         song("other", "a", 1);
         song("stranger", "b", 1);
@@ -147,12 +151,13 @@ public class WaveModelTest {
 
     @Test
     public void likenessOfArtists() {
+        weights = BEFORE;
         // powers of places: 1 = 1/log2(4) = 0,5 with a and b; 2 = 1/log2(3) with c; so C(a, b) = 1, the rest 0
         song("1", "a", 1);
         song("2", "b", 1);
         song("3", "c", 2);
         // e = 0,5 for a and b
-        WaveModel.Library library = new WaveModel.Library(songs, Collections.emptySet(), WEIGHTS);
+        WaveModel.Library library = new WaveModel.Library(songs, Collections.emptySet(), BEFORE);
         assertEquals(1, library.likeness("a", "b"), 1e-6);
         assertEquals(0, library.likeness("a", "c"), 0);
 
@@ -161,13 +166,13 @@ public class WaveModelTest {
         song("1", "a", 1, 2);
         song("2", "b", 1);
         song("3", "c", 2);
-        library = new WaveModel.Library(songs, Collections.emptySet(), WEIGHTS);
+        library = new WaveModel.Library(songs, Collections.emptySet(), BEFORE);
         final double alike = Math.sqrt(0.5), expected = (alike + alike / 2) / 2;
         assertEquals((alike - expected) / (1 - expected), library.likeness("a", "b"), 1e-6);
         assertEquals(library.likeness("b", "a"), library.likeness("c", "a"), 1e-6);
 
         // the same with an own playlist: 1,5 against 0,5
-        library = new WaveModel.Library(songs, Collections.singleton(2L), WEIGHTS);
+        library = new WaveModel.Library(songs, Collections.singleton(2L), BEFORE);
         final double toB = 0.5 / Math.sqrt(2 * 0.5), toC = 1.5 / Math.sqrt(2 * 1.5), mean = (toB + toC) / 2;
         final double between = (mean + toC / 2) / 2;
         assertEquals((toC - between) / (1 - between), library.likeness("a", "c"), 1e-6);
@@ -176,10 +181,11 @@ public class WaveModelTest {
 
     @Test
     public void oneSharedPlaceSaysNothing() {
+        weights = BEFORE;
         song("1", "a", 1);
         song("2", "b", 1);
         song("3", "c", 1);
-        assertEquals(0, new WaveModel.Library(songs, Collections.emptySet(), WEIGHTS).likeness("a", "b"), 0);
+        assertEquals(0, new WaveModel.Library(songs, Collections.emptySet(), BEFORE).likeness("a", "b"), 0);
     }
 
     @Test
@@ -214,6 +220,7 @@ public class WaveModelTest {
 
     @Test
     public void nearPostsOfChannel() {
+        weights = BEFORE;
         songs.add(new WaveModel.Song("s", "a", new long[]{1}, new int[]{100}, 0));
         songs.add(new WaveModel.Song("near", "b", new long[]{1}, new int[]{105}, 0));
         songs.add(new WaveModel.Song("far", "c", new long[]{1}, new int[]{900}, 0));
@@ -327,6 +334,6 @@ public class WaveModelTest {
     private WaveModel model() {
         final List<WaveModel.Event> given = new ArrayList<>(events);
         Collections.reverse(given); // the order must not matter
-        return new WaveModel(new WaveModel.Library(songs, Collections.emptySet(), WEIGHTS), given, excluded, NOW, TimeZone.getTimeZone("UTC"), WEIGHTS);
+        return new WaveModel(new WaveModel.Library(songs, Collections.emptySet(), weights), given, excluded, NOW, TimeZone.getTimeZone("UTC"), weights);
     }
 }
