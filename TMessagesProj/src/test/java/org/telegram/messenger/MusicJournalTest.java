@@ -44,6 +44,11 @@ public class MusicJournalTest {
         "ALTER TABLE plays ADD COLUMN similar INTEGER", "CREATE TABLE rests(id INTEGER PRIMARY KEY AUTOINCREMENT, dialog INTEGER NOT NULL, started INTEGER NOT NULL)"
     };
 
+    /** What version 5 added. */
+    private static final String[] VERSION_5 = {
+        "ALTER TABLE plays ADD COLUMN session INTEGER", "ALTER TABLE plays ADD COLUMN background INTEGER", "ALTER TABLE plays ADD COLUMN uncounted INTEGER", "ALTER TABLE plays ADD COLUMN special INTEGER"
+    };
+
     private Connection connection;
     private Statement database;
 
@@ -147,6 +152,97 @@ public class MusicJournalTest {
     }
 
     @Test
+    public void upgradeOfVersion5KeepsRecords() throws SQLException {
+        database.execute(VERSION_1);
+        for (String statement : VERSION_2) {
+            database.execute(statement);
+        }
+        database.execute(VERSION_3);
+        for (String[] version : new String[][]{VERSION_4, VERSION_5}) {
+            for (String statement : version) {
+                database.execute(statement);
+            }
+        }
+        play(1, MusicJournal.END_FINISHED, false, 100_000, 4);
+        database.execute("UPDATE plays SET liked = 1, similar = 1, expected = 0.4, formula = 3, session = 7, background = 1, uncounted = 1, special = 2");
+        play(2, MusicJournal.END_SKIPPED, true, 5_000, null);
+        database.execute("INSERT INTO marks(kind, created, dialog) VALUES(3, 5, -100)");
+        database.execute("INSERT INTO rests(dialog, started) VALUES(-5, 10)");
+        final String plays = "SELECT " + COLUMNS_1 + ", expected, wave_mode, formula, liked, similar, session, background, uncounted, special FROM plays ORDER BY id";
+        final List<List<Object>> before = rows(plays), marks = rows(MusicJournalTable.SELECT_MARKS), rests = rows(MusicJournalTable.SELECT_RESTS);
+        upgrade(5);
+        assertEquals(2, before.size());
+        assertEquals(before, rows(plays));
+        assertEquals(1, marks.size());
+        assertEquals(marks, rows(MusicJournalTable.SELECT_MARKS));
+        assertEquals(1, rests.size());
+        assertEquals(rests, rows(MusicJournalTable.SELECT_RESTS));
+        assertEquals(0, number("SELECT COUNT(origin) + COUNT(fresh) FROM plays"));
+        assertEquals(3, play(3, MusicJournal.END_FINISHED, false, 100_000, 1));
+    }
+
+    @Test
+    public void similarFileIsKeptByTheUpgrade() throws SQLException {
+        // as version 1 made it
+        database.execute("CREATE TABLE state(id INTEGER PRIMARY KEY, user INTEGER, started INTEGER, paused INTEGER)");
+        database.execute("CREATE TABLE seeds(id INTEGER PRIMARY KEY, place INTEGER NOT NULL, asked INTEGER NOT NULL, similar TEXT)");
+        database.execute("CREATE TABLE channels(id INTEGER PRIMARY KEY, updated INTEGER NOT NULL, count INTEGER NOT NULL, data BLOB NOT NULL)");
+        database.execute("CREATE TABLE tracks(dialog INTEGER NOT NULL, id INTEGER NOT NULL, date INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(dialog, id))");
+        database.execute("INSERT INTO state VALUES(1, 10, 20, 30)");
+        database.execute("INSERT INTO seeds VALUES(-1, 0, 5, '-2')");
+        database.execute("INSERT INTO channels VALUES(-2, 5, 1, x'00')");
+        database.execute("INSERT INTO tracks VALUES(-2, 1, 5, x'00')");
+        for (String statement : MusicSimilarTable.upgrade(1)) {
+            database.execute(statement);
+        }
+        assertEquals(Arrays.asList((Object) 1, 10, 20, 30, 0), rows("SELECT id, user, started, paused, forwarded FROM state").get(0));
+        assertEquals(3, number("SELECT (SELECT COUNT(*) FROM seeds) + (SELECT COUNT(*) FROM channels) + (SELECT COUNT(*) FROM tracks)"));
+        assertEquals(0, number("SELECT COUNT(*) FROM forwards"));
+        for (String table : MusicSimilarTable.TABLES) {
+            database.execute("DROP TABLE " + table);
+        }
+        for (String statement : MusicSimilarTable.upgrade(0)) {
+            database.execute(statement);
+        }
+        assertEquals(0, number("SELECT COUNT(forwarded) FROM state"));
+    }
+
+    /** The plays of version 3 from before version 4 stay with their own comparison. */
+    @Test
+    public void comparisonsAreNotMixed() throws SQLException {
+        upgrade(0);
+        for (int i = 1; i <= 7; i++) {
+            play(i, MusicJournal.END_FINISHED, false, 100_000, 1);
+        }
+        database.execute("UPDATE plays SET session = 1, formula = 3");
+        database.execute("UPDATE plays SET formula = 2 WHERE document = 2");
+        final String now = MusicJournalTable.selectFormulas(false, new WaveWeights()) + " ORDER BY mode", past = MusicJournalTable.selectFormulas(true, new WaveWeights()) + " ORDER BY mode";
+        assertTrue(rows(now).isEmpty());
+        assertEquals(Arrays.asList(Arrays.asList((Object) 2, 1, 1, 0, 0), Arrays.asList((Object) 3, 6, 6, 0, 0)), rows(past));
+        database.execute("UPDATE plays SET formula = 4 WHERE document IN (4, 5, 7)");
+        assertEquals(Arrays.asList(Arrays.asList((Object) 3, 1, 1, 0, 0), Arrays.asList((Object) 4, 3, 3, 0, 0)), rows(now));
+        assertEquals(Arrays.asList(Arrays.asList((Object) 2, 1, 1, 0, 0), Arrays.asList((Object) 3, 2, 2, 0, 0)), rows(past));
+    }
+
+    @Test
+    public void newMusicByItsOrigin() throws SQLException {
+        upgrade(0);
+        for (int i = 1; i <= 7; i++) {
+            play(i, i == 3 ? MusicJournal.END_SKIPPED : MusicJournal.END_FINISHED, false, i == 3 ? 5_000 : 100_000, 4);
+        }
+        database.execute("UPDATE plays SET session = 1, formula = 4");
+        database.execute("UPDATE plays SET origin = 1, fresh = 1 WHERE document = 1");
+        database.execute("UPDATE plays SET origin = 2, formula = 3 WHERE document = 2");
+        database.execute("UPDATE plays SET origin = 3 WHERE document IN (3, 4, 5)");
+        database.execute("UPDATE plays SET uncounted = 1 WHERE document = 5");
+        final WaveWeights weights = new WaveWeights();
+        assertEquals(Arrays.asList(Arrays.asList((Object) 1, 1, 1, 0, 0), Arrays.asList((Object) 2, 1, 1, 0, 0), Arrays.asList((Object) 3, 2, 1, 1, 0)), rows(MusicJournalTable.selectNew(weights) + " ORDER BY mode"));
+        assertEquals(Arrays.asList(Arrays.asList((Object) 1, 1, 1, 0, 0)), rows(MusicJournalTable.selectFresh(weights)));
+        assertEquals(Arrays.asList(Arrays.asList((Object) 3, 1, 1, 0, 0), Arrays.asList((Object) 4, 3, 2, 1, 0)), rows(MusicJournalTable.selectNewByFormula(weights) + " ORDER BY mode"));
+        assertEquals(3, rows(MusicJournalTable.selectWave(0)).get(2).get(17));
+    }
+
+    @Test
     public void backgroundIsReadAndNotCompared() throws SQLException {
         upgrade(0);
         play(1, MusicJournal.END_FINISHED, false, 100_000, 1);
@@ -180,15 +276,15 @@ public class MusicJournalTest {
         for (int i = 1; i <= 8; i++) {
             play(i, i == 2 ? MusicJournal.END_SKIPPED : MusicJournal.END_FINISHED, false, i == 2 ? 5_000 : 100_000, 1);
         }
-        database.execute("UPDATE plays SET formula = 3, session = 1");
-        database.execute("UPDATE plays SET formula = 2, session = 5, liked = 1 WHERE document = 3");
-        database.execute("UPDATE plays SET formula = 2, session = NULL WHERE document = 4"); // before there were sessions
+        database.execute("UPDATE plays SET formula = 4, session = 1");
+        database.execute("UPDATE plays SET formula = 3, session = 5, liked = 1 WHERE document = 3");
+        database.execute("UPDATE plays SET formula = 3, session = NULL WHERE document = 4"); // before there were sessions
         database.execute("UPDATE plays SET special = " + MusicJournalTable.SHAKEN + " WHERE document = 5");
         database.execute("UPDATE plays SET background = 1 WHERE document = 6");
         database.execute("UPDATE plays SET uncounted = 1 WHERE document = 7");
         database.execute("UPDATE plays SET wave_mode = 0, formula = NULL, session = NULL WHERE document = 8");
-        final List<List<Object>> formulas = rows(MusicJournalTable.selectFormulas(new WaveWeights()) + " ORDER BY mode");
-        assertEquals(Arrays.asList(Arrays.asList((Object) 2, 1, 1, 0, 1), Arrays.asList((Object) 3, 2, 1, 1, 0)), formulas);
+        final List<List<Object>> formulas = rows(MusicJournalTable.selectFormulas(false, new WaveWeights()) + " ORDER BY mode");
+        assertEquals(Arrays.asList(Arrays.asList((Object) 3, 1, 1, 0, 1), Arrays.asList((Object) 4, 2, 1, 1, 0)), formulas);
         final List<List<Object>> wave = rows(MusicJournalTable.selectWave(0));
         assertEquals(5, wave.get(2).get(16));
         assertNull(wave.get(3).get(16));

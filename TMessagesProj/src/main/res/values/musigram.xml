@@ -295,7 +295,9 @@
     <string name="MusigramWaveSeek">Position in the track</string>
     <string name="MusigramWaveNothing">Nothing to play yet. Try another mode</string>
     <string name="MusigramWaveSimilar">Similar channel: %1$s</string>
+    <string name="MusigramWaveForwarded">Forwarded from: %1$s</string>
     <string name="MusigramWaveWhyNew">New to you</string>
+    <string name="MusigramWaveWhyFresh">Fresh post of an artist you love</string>
     <string name="MusigramWaveWhyForgotten">Has not played for long</string>
     <string name="MusigramWaveWhyArtist">You like this artist</string>
     <string name="MusigramWaveWhySession">Fits what plays now</string>
@@ -326,6 +328,13 @@
     <string name="MusigramSkipSilence">Skip silence</string>
     <string name="MusigramSkipSilenceInfo">Silence at the start and at the end of a track is left out. It is found while the track plays, so this works from the second time.</string>
     <string name="MusigramFormulas">Two formulas of the wave. Every fifth session goes by the previous one.</string>
+    <string name="MusigramFormulasPast">Earlier, before formula %1$d:</string>
+    <string name="MusigramNewMusic">New music</string>
+    <string name="MusigramNewOwn">From your channels</string>
+    <string name="MusigramNewSimilar">From similar ones</string>
+    <string name="MusigramNewForwarded">From forwards</string>
+    <string name="MusigramNewFresh">Fresh posts of loved artists</string>
+    <string name="MusigramNewAll">Everything new by two formulas</string>
     <string name="MusigramFormulaNow">New (%1$d)</string>
     <string name="MusigramFormulaBefore">Previous (%1$d)</string>
     <string name="MusigramFormulaFew">not enough data</string>

@@ -20,7 +20,7 @@ public class WaveModelTest {
     private static final long NOW = 20_000 * DAY + 12 * HOUR;
     private static final WaveWeights WEIGHTS = WaveWeights.CURRENT;
     /** The likeness of artists counted by hand is without what version 3 has added to it. */
-    private static final WaveWeights BEFORE = WaveWeights.previous();
+    private static final WaveWeights BEFORE = WaveFormulaTest.version2();
     private WaveWeights weights = WEIGHTS;
 
     private final ArrayList<WaveModel.Song> songs = new ArrayList<>();

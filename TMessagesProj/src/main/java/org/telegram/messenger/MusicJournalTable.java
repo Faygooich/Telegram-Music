@@ -5,7 +5,7 @@ import java.util.ArrayList;
 /** Musigram: the file of {@link MusicJournal} as SQL, apart from Android for the tests to run it. */
 final class MusicJournalTable {
 
-    static final int VERSION = 5;
+    static final int VERSION = 6;
 
     /** {@code wave_mode} of a play outside the wave; null in the records made before version 2. */
     static final int WAVE_NONE = 0;
@@ -15,6 +15,9 @@ final class MusicJournalTable {
      * one; such plays are left out when formulas are compared.
      */
     static final int FROM_TRACK = 1, FROM_ARTIST = 2, FROM_PLACE = 3, SHAKEN = 4;
+
+    /** {@code origin} of a song that was new when the wave chose it: of the library, or of which channels out of it. Null for the others. */
+    static final int NEW_OWN = 1, NEW_SIMILAR = 2, NEW_FORWARDED = 3;
 
     /** {@code kind} of a mark: what is kept out of the wave. */
     static final int MARK_SONG = 1, MARK_ARTIST = 2, MARK_CHANNEL = 3;
@@ -38,7 +41,7 @@ final class MusicJournalTable {
 
     /** Plays after {@code afterId} from the first one, with what the wave has to know. */
     static String selectWave(long afterId) {
-        return "SELECT id, started, listened, duration, " + FINISH + ", by_hand, wave_mode, artist, title, document, dialog, message, similar, uncounted, special, background, session FROM plays WHERE id > " + afterId + " ORDER BY id";
+        return "SELECT id, started, listened, duration, " + FINISH + ", by_hand, wave_mode, artist, title, document, dialog, message, similar, uncounted, special, background, session, origin FROM plays WHERE id > " + afterId + " ORDER BY id";
     }
 
     static final String SELECT_MARKS = "SELECT id, kind, created, artist, title, duration, document, dialog FROM marks ORDER BY id";
@@ -54,9 +57,32 @@ final class MusicJournalTable {
         return selectMetrics("IFNULL(wave_mode, 0)", "(wave_mode > 0 OR place = 'mix' AND place_id = " + MusicController.FILTER_ALL + ")", weights);
     }
 
-    /** The same by the version of the formula, in sessions made for these versions to be compared. */
-    static String selectFormulas(WaveWeights weights) {
-        return selectMetrics("formula", "wave_mode > 0 AND session IS NOT NULL", weights);
+    /** Since the formula in use has begun to play. Nothing is since then while it has not. */
+    private static final String SINCE = "(SELECT MIN(id) FROM plays WHERE formula = " + WaveWeights.CURRENT.version + ")";
+
+    /**
+     * The same by the version of the formula, in sessions made for these versions to be compared. The one before was in use
+     * earlier too, and was compared with its own one before: these plays are not mixed.
+     *
+     * @param past what was before the formula in use
+     */
+    static String selectFormulas(boolean past, WaveWeights weights) {
+        return selectMetrics("formula", "wave_mode > 0 AND session IS NOT NULL AND " + (past ? "id < IFNULL(" + SINCE + ", id + 1)" : "id >= " + SINCE), weights);
+    }
+
+    /** The same for new songs by their {@code origin}. */
+    static String selectNew(WaveWeights weights) {
+        return selectMetrics("origin", "wave_mode > 0 AND origin IS NOT NULL", weights);
+    }
+
+    /** The same for fresh posts of loved artists: one line or none. */
+    static String selectFresh(WaveWeights weights) {
+        return selectMetrics("fresh", "wave_mode > 0 AND fresh = 1", weights);
+    }
+
+    /** The same for new songs by the version of the formula. */
+    static String selectNewByFormula(WaveWeights weights) {
+        return selectMetrics("formula", "wave_mode > 0 AND origin IS NOT NULL AND session IS NOT NULL AND id >= " + SINCE, weights);
     }
 
     private static String selectMetrics(String by, String where, WaveWeights weights) {
@@ -117,6 +143,11 @@ final class MusicJournalTable {
             result.add("ALTER TABLE plays ADD COLUMN background INTEGER");
             result.add("ALTER TABLE plays ADD COLUMN uncounted INTEGER");
             result.add("ALTER TABLE plays ADD COLUMN special INTEGER");
+        }
+        if (from < 6) {
+            // where a song came from that was new, and 1 for a fresh post of a loved artist
+            result.add("ALTER TABLE plays ADD COLUMN origin INTEGER");
+            result.add("ALTER TABLE plays ADD COLUMN fresh INTEGER");
         }
         return result;
     }

@@ -21,8 +21,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Musigram: tracks of public channels similar to those of the user, for the wave. They are kept apart from the library:
- * neither its tracks nor its sources know about them. {@link WaveChannels} tells what to ask for.
+ * Musigram: tracks of public channels that are similar to those of the user, or that posts of the library were forwarded
+ * from, for the wave. They are kept apart from the library: neither its tracks nor its sources know about them.
+ * {@link WaveChannels} tells what to ask for.
  * <p>
  * Called on the main thread. The file can be made again from Telegram, and is deleted on log out.
  */
@@ -58,6 +59,8 @@ public final class MusicSimilar {
     private HashMap<Long, Long> rests = new HashMap<>();
     private MusicSong.Index<MessageObject> songs;
     private boolean started, ready, loading;
+    /** Channels that posts were forwarded from are being looked up. */
+    private boolean choosing;
     /** Channels with new tracks the wave was not told about. */
     private int untold;
     private boolean told;
@@ -80,7 +83,12 @@ public final class MusicSimilar {
 
     /* what there is */
 
-    /** Tracks the wave may play now. */
+    /** Of the channels of {@link #getTracks}, those that posts were forwarded from. */
+    HashSet<Long> getForwarded() {
+        return ready ? new HashSet<>(plan.keptForwarded(banned())) : new HashSet<>();
+    }
+
+    /** Tracks the wave may play now, those of similar channels first. */
     ArrayList<MessageObject> getTracks() {
         final ArrayList<MessageObject> result = new ArrayList<>();
         if (ready) {
@@ -127,7 +135,7 @@ public final class MusicSimilar {
     /** Telegram knows better than what was kept here: the user may have joined the channel. */
     private TLRPC.Chat chatOf(long channel) {
         final TLRPC.Chat known = messages().getChat(-channel);
-        return known != null ? known : chats.get(channel);
+        return isWhole(known) || !chats.containsKey(channel) ? known : chats.get(channel);
     }
 
     /** A public channel the user is not in. */
@@ -184,6 +192,75 @@ public final class MusicSimilar {
             plan.start(seeds, System.currentTimeMillis());
             saveState();
         }
+    }
+
+    /** It is time to choose the channels that posts were forwarded from: see {@link #startForwarded}. */
+    boolean isForwardedDue() {
+        return ready && !choosing && music().hasLoaded() && plan.isForwardedDue(System.currentTimeMillis());
+    }
+
+    /** More than are ever looked into: some are private, or of the library. */
+    private static final int MAX_FORWARDED = 200;
+
+    /** @param from channels, the best first. What Telegram has told of them with the posts is enough, nothing is asked. */
+    void startForwarded(ArrayList<Long> from) {
+        if (!isForwardedDue()) {
+            return;
+        }
+        choosing = true;
+        final ArrayList<Long> channels = new ArrayList<>(from.subList(0, Math.min(from.size(), MAX_FORWARDED)));
+        final ArrayList<Long> ids = new ArrayList<>();
+        for (long channel : channels) {
+            ids.add(-channel);
+        }
+        final int currentGeneration = generation;
+        final MessagesStorage storage = MessagesStorage.getInstance(account);
+        storage.getStorageQueue().postRunnable(() -> {
+            final ArrayList<TLRPC.Chat> stored = new ArrayList<>();
+            if (!ids.isEmpty()) {
+                try {
+                    storage.getChatsInternal(TextUtils.join(",", ids), stored);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                if (currentGeneration == generation) {
+                    choosing = false;
+                    chooseForwarded(channels, stored);
+                }
+            });
+        });
+    }
+
+    private void chooseForwarded(ArrayList<Long> channels, ArrayList<TLRPC.Chat> stored) {
+        final HashMap<Long, TLRPC.Chat> known = new HashMap<>();
+        for (TLRPC.Chat chat : stored) {
+            known.put(-chat.id, chat);
+        }
+        final HashSet<Long> own = music().getLibraryIds();
+        final ArrayList<Long> result = new ArrayList<>();
+        for (long channel : channels) {
+            TLRPC.Chat chat = messages().getChat(-channel);
+            if (!isWhole(chat)) {
+                chat = isWhole(known.get(channel)) ? known.get(channel) : chats.get(channel);
+            }
+            if (isWhole(chat) && isSuitable(chat) && !own.contains(channel) && !music().isArchived(channel) && !MusicWave.getInstance(account).isExcluded(channel)) {
+                result.add(channel);
+                chats.put(channel, chat);
+            }
+        }
+        plan.startForwarded(result, System.currentTimeMillis());
+        saveState();
+        for (long channel : result) {
+            saveChannel(channel);
+        }
+        step();
+    }
+
+    /** Telegram may tell of a chat only its name: nothing can be asked from such a one. */
+    private static boolean isWhole(TLRPC.Chat chat) {
+        return chat != null && !chat.min && chat.access_hash != 0;
     }
 
     private final Runnable stepRunnable = this::step;
@@ -347,24 +424,23 @@ public final class MusicSimilar {
 
     private static class Helper extends SQLiteOpenHelper {
         Helper(Context context, String name) {
-            super(context, name, null, 1);
+            super(context, name, null, MusicSimilarTable.VERSION);
         }
 
         @Override
         public void onCreate(SQLiteDatabase database) {
-            database.execSQL("CREATE TABLE state(id INTEGER PRIMARY KEY, user INTEGER, started INTEGER, paused INTEGER)");
-            database.execSQL("CREATE TABLE seeds(id INTEGER PRIMARY KEY, place INTEGER NOT NULL, asked INTEGER NOT NULL, similar TEXT)");
-            database.execSQL("CREATE TABLE channels(id INTEGER PRIMARY KEY, updated INTEGER NOT NULL, count INTEGER NOT NULL, data BLOB NOT NULL)");
-            database.execSQL("CREATE TABLE tracks(dialog INTEGER NOT NULL, id INTEGER NOT NULL, date INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(dialog, id))");
+            onUpgrade(database, 0, MusicSimilarTable.VERSION);
         }
 
         @Override
         public void onUpgrade(SQLiteDatabase database, int from, int to) {
-            reset(database);
+            for (String statement : MusicSimilarTable.upgrade(from)) {
+                database.execSQL(statement);
+            }
         }
 
         void reset(SQLiteDatabase database) {
-            for (String table : new String[]{"state", "seeds", "channels", "tracks"}) {
+            for (String table : MusicSimilarTable.TABLES) {
                 database.execSQL("DROP TABLE IF EXISTS " + table);
             }
             onCreate(database);
@@ -415,7 +491,9 @@ public final class MusicSimilar {
                         return;
                     }
                     for (TLRPC.Chat chat : stored) {
-                        newChats.put(-chat.id, chat);
+                        if (isWhole(chat)) {
+                            newChats.put(-chat.id, chat);
+                        }
                     }
                     for (long channel : newTracks.keySet()) {
                         if (messages().getChat(-channel) == null) {
@@ -443,11 +521,12 @@ public final class MusicSimilar {
 
     private void read(SQLiteDatabase database, long userId, WaveChannels plan, HashMap<Long, TLRPC.Chat> chats, HashMap<Long, ArrayList<MessageObject>> tracks) {
         boolean own = false;
-        try (Cursor cursor = database.rawQuery("SELECT user, started, paused FROM state", null)) {
+        try (Cursor cursor = database.rawQuery("SELECT user, started, paused, forwarded FROM state", null)) {
             if (cursor.moveToFirst() && cursor.getLong(0) == userId) {
                 own = true;
                 plan.started = cursor.getLong(1);
                 plan.pausedUntil = cursor.getLong(2);
+                plan.forwardedStarted = cursor.getLong(3);
             }
         }
         if (!own) {
@@ -464,6 +543,13 @@ public final class MusicSimilar {
                 channel.tracks = cursor.getInt(2);
                 plan.channels.put(cursor.getLong(0), channel);
                 chats.put(cursor.getLong(0), chat);
+            }
+        }
+        try (Cursor cursor = database.rawQuery("SELECT id FROM forwards ORDER BY place", null)) {
+            while (cursor.moveToNext()) {
+                if (plan.channels.containsKey(cursor.getLong(0))) {
+                    plan.forwarded.add(cursor.getLong(0));
+                }
             }
         }
         try (Cursor cursor = database.rawQuery("SELECT id, place, asked, similar FROM seeds ORDER BY place", null)) {
@@ -519,6 +605,8 @@ public final class MusicSimilar {
         state.put("user", UserConfig.getInstance(account).getClientUserId());
         state.put("started", plan.started);
         state.put("paused", plan.pausedUntil);
+        state.put("forwarded", plan.forwardedStarted);
+        final ArrayList<Long> forwarded = new ArrayList<>(plan.forwarded);
         final ArrayList<ContentValues> rows = new ArrayList<>();
         for (Map.Entry<Long, Long> seed : plan.seeds.entrySet()) {
             rows.add(seedRow(seed.getKey(), rows.size(), seed.getValue()));
@@ -533,6 +621,13 @@ public final class MusicSimilar {
             database.delete("seeds", null, null);
             for (ContentValues row : rows) {
                 database.insertOrThrow("seeds", null, row);
+            }
+            database.delete("forwards", null, null);
+            for (int i = 0; i < forwarded.size(); i++) {
+                final ContentValues row = new ContentValues();
+                row.put("id", forwarded.get(i));
+                row.put("place", i);
+                database.insertOrThrow("forwards", null, row);
             }
         });
     }
@@ -580,7 +675,7 @@ public final class MusicSimilar {
     void cleanup() {
         generation++;
         AndroidUtilities.cancelRunOnUIThread(stepRunnable);
-        started = ready = loading = told = false;
+        started = ready = loading = choosing = told = false;
         untold = 0;
         plan = new WaveChannels(WaveWeights.CURRENT);
         chats = new HashMap<>();

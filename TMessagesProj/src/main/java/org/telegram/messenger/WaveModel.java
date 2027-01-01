@@ -24,11 +24,14 @@ final class WaveModel {
     static final int FAMILIAR = 0, FORGOTTEN = 1, NEW = 2;
     /** New ones of similar channels: they are not in the library of the user. */
     static final int SIMILAR = 3;
+    /** New ones of channels that posts of the library were forwarded from: they are not in the library either. */
+    static final int FORWARDED = 4;
 
     static final int PLAY = 0, LIKE = 1, PLAYLIST = 2, DISLIKE = 3;
 
     /** Why a song was chosen, see {@link #reason}. */
-    static final int REASON_LIBRARY = 0, REASON_SEED = 1, REASON_SIMILAR = 2, REASON_NEW = 3, REASON_FORGOTTEN = 4, REASON_ARTIST = 5, REASON_SESSION = 6, REASON_HOURS = 7;
+    static final int REASON_LIBRARY = 0, REASON_SEED = 1, REASON_SIMILAR = 2, REASON_NEW = 3, REASON_FORGOTTEN = 4, REASON_ARTIST = 5, REASON_SESSION = 6, REASON_HOURS = 7,
+        REASON_FORWARDED = 8, REASON_FRESH = 9;
 
     /** What a song is to the {@link Seed}: of it, like it, or neither. */
     static final int OWN = 1, RELATED = 2, OTHER = 4;
@@ -46,10 +49,16 @@ final class WaveModel {
         final int[] posts;
         /** Of the latest post, milliseconds. */
         final long date;
-        /** Only in similar channels. */
+        /** Only in channels that are not of the user: similar ones, or those that posts were forwarded from. */
         final boolean similar;
         /** A sped up or a slowed down version, see {@link MusicSong#altered}. */
         final boolean altered;
+        /** Of the {@link #similar} ones: only in channels that posts were forwarded from. */
+        final boolean forwarded;
+        /** When any copy was first seen on Telegram, milliseconds, 0 when not known: a song that is posted again is not fresh. */
+        final long first;
+        /** As in {@link WaveGenres}. */
+        final long genres;
 
         Song(Object key, String artist, long[] places, int[] posts, long date) {
             this(key, artist, places, posts, date, false);
@@ -60,6 +69,10 @@ final class WaveModel {
         }
 
         Song(Object key, String artist, long[] places, int[] posts, long date, boolean similar, boolean altered) {
+            this(key, artist, places, posts, date, similar, altered, false, 0, 0);
+        }
+
+        Song(Object key, String artist, long[] places, int[] posts, long date, boolean similar, boolean altered, boolean forwarded, long first, long genres) {
             this.key = key;
             this.artist = artist;
             this.places = places;
@@ -67,6 +80,20 @@ final class WaveModel {
             this.date = date;
             this.similar = similar;
             this.altered = altered;
+            this.forwarded = forwarded;
+            this.first = first;
+            this.genres = genres;
+        }
+
+        /** @param known milliseconds, 0 when there is none yet @param seconds of posts and files, 0 when not known @return the earliest, milliseconds */
+        static long earliest(long known, int... seconds) {
+            long result = known;
+            for (int date : seconds) {
+                if (date > 0 && (result == 0 || date * 1000L < result)) {
+                    result = date * 1000L;
+                }
+            }
+            return result;
         }
     }
 
@@ -86,8 +113,10 @@ final class WaveModel {
         int end;
         boolean byHand;
         int mode;
-        /** The track was of a similar channel. */
+        /** The track was of a channel that is not of the user. */
         boolean similar;
+        /** Of the {@link #similar} ones: of a channel that posts were forwarded from. */
+        boolean forwarded;
         /** The user asked not to count it: it only keeps the song from coming back too soon. */
         boolean uncounted;
         /** Nobody was near to hear it. */
@@ -213,9 +242,14 @@ final class WaveModel {
          * the low. There are as many equal ones as there are posts of the two that have the other artist near.
          */
         private final long[] nextTo;
+        /** By artist: what part of its posts with genres is of each; null when there are none. */
+        private final float[][] artistGenres;
+        /** By genre. */
+        private final int[][] genreArtists;
 
-        Library(List<Song> songs, Set<Long> ownPlaylists, WaveWeights weights) {
-            this.songs = songs;
+        /** @param allSongs a formula without channels that posts were forwarded from knows nothing of them */
+        Library(List<Song> allSongs, Set<Long> ownPlaylists, WaveWeights weights) {
+            this.songs = weights.forwardedShare > 0 ? allSongs : withoutForwarded(allSongs);
             this.weights = weights;
             songArtist = new int[songs.size()];
             songPlaces = new int[songs.size()][];
@@ -283,6 +317,91 @@ final class WaveModel {
                 mean[artist] = artists < 2 || power[artist] == 0 ? 0 : Math.max(0, sum / Math.sqrt(power[artist]) - 1) / (artists - 1);
             }
             nextTo = weights.nearPostsLikeness > 0 ? findNextTo() : new long[0];
+            artistGenres = new float[artists][];
+            genreArtists = new int[WaveGenres.COUNT][];
+            if (weights.genreLikeness > 0) {
+                findGenres();
+            }
+        }
+
+        private static List<Song> withoutForwarded(List<Song> songs) {
+            final HashSet<Long> forwarded = new HashSet<>();
+            for (Song song : songs) {
+                if (song.forwarded) {
+                    for (long place : song.places) {
+                        forwarded.add(place);
+                    }
+                }
+            }
+            if (forwarded.isEmpty()) {
+                return songs;
+            }
+            final ArrayList<Song> result = new ArrayList<>(songs.size());
+            for (Song song : songs) {
+                if (song.forwarded) {
+                    continue;
+                }
+                int count = 0;
+                final long[] places = new long[song.places.length];
+                final int[] posts = new int[places.length];
+                for (int i = 0; i < places.length; i++) {
+                    if (!forwarded.contains(song.places[i])) {
+                        places[count] = song.places[i];
+                        posts[count++] = song.posts[i];
+                    }
+                }
+                result.add(count == places.length ? song
+                    : new Song(song.key, song.artist, Arrays.copyOf(places, count), Arrays.copyOf(posts, count), song.date, song.similar, song.altered, false, song.first, song.genres));
+            }
+            return result;
+        }
+
+        private void findGenres() {
+            final int[] tagged = new int[artistGenres.length];
+            final int[] sizes = new int[genreArtists.length];
+            for (int i = 0; i < songArtist.length; i++) {
+                final long genres = songs.get(i).genres;
+                final int artist = songArtist[i];
+                if (genres == 0 || artist < 0) {
+                    continue;
+                }
+                if (artistGenres[artist] == null) {
+                    artistGenres[artist] = new float[genreArtists.length];
+                }
+                tagged[artist]++;
+                for (long left = genres; left != 0; left &= left - 1) {
+                    final int genre = Long.numberOfTrailingZeros(left);
+                    sizes[genre] += artistGenres[artist][genre] == 0 ? 1 : 0;
+                    artistGenres[artist][genre] += 1f / Long.bitCount(genres);
+                }
+            }
+            for (int genre = 0; genre < sizes.length; genre++) {
+                genreArtists[genre] = new int[sizes[genre]];
+            }
+            for (int artist = 0; artist < tagged.length; artist++) {
+                for (int genre = 0; tagged[artist] > 0 && genre < sizes.length; genre++) {
+                    if (artistGenres[artist][genre] > 0) {
+                        artistGenres[artist][genre] /= tagged[artist];
+                        genreArtists[genre][--sizes[genre]] = artist;
+                    }
+                }
+            }
+        }
+
+        /** What is added to the likeness of the artist to the others for the same genres; a genre of everyone says little. */
+        private double[] ofGenres(int artist) {
+            final double[] result = new double[power.length];
+            final float[] own = artistGenres[artist];
+            for (int genre = 0; own != null && genre < own.length; genre++) {
+                if (own[genre] == 0) {
+                    continue;
+                }
+                final double says = weights.genreLikeness * Math.min(1, Math.sqrt(weights.genreArtists / genreArtists[genre].length));
+                for (int other : genreArtists[genre]) {
+                    result[other] += says * Math.min(own[genre], artistGenres[other][genre]);
+                }
+            }
+            return result;
         }
 
         private long[] findNextTo() {
@@ -374,18 +493,19 @@ final class WaveModel {
                     common[other] += placePower[place];
                 }
             }
-            final double[] nextTo = ofNextTo(artist);
+            final double[] nextTo = ofNextTo(artist), genres = ofGenres(artist);
             final int[] found = new int[common.length];
             final float[] values = new float[common.length];
             int count = 0;
             for (int other = 0; other < common.length; other++) {
-                if (other == artist || common[other] == 0) {
+                if (other == artist || common[other] == 0 && genres[other] == 0) {
                     continue;
                 }
                 final double expected = (mean[artist] + mean[other]) / 2;
                 // when everyone is in the same places, that says nothing
                 final double together = expected >= 1 - 1e-9 ? 0 : (common[other] / Math.sqrt(power[artist] * power[other]) - expected) / (1 - expected);
-                final double value = Math.min(1, together + nextTo[other]);
+                // places that say the two are not alike do not take away what the genres say
+                final double value = Math.min(1, Math.max(0, together + nextTo[other]) + genres[other]);
                 if (value > weights.minLikeness) {
                     found[count] = other;
                     values[count++] = (float) value;
@@ -535,7 +655,7 @@ final class WaveModel {
     /** By song of the library. */
     private final double[] taste, score;
     /** Parts of the score, and how much a song is like the seed. */
-    private final float[] ofSession, ofHours, ofSeed;
+    private final float[] ofSession, ofHours, ofSeed, ofFresh;
     private final int[] group;
     private final double[] artistTaste;
 
@@ -600,6 +720,7 @@ final class WaveModel {
         ofSession = new float[taste.length];
         ofHours = new float[taste.length];
         ofSeed = new float[taste.length];
+        ofFresh = new float[taste.length];
         group = new int[taste.length];
         banned = new boolean[taste.length];
         count(excluded);
@@ -653,7 +774,7 @@ final class WaveModel {
             }
 
             if (event.mode > 0 && event.mode < waveGroups.size()) {
-                final int played = event.similar && !known[song] ? SIMILAR : groupAt(song, time);
+                final int played = event.similar && !known[song] ? event.forwarded ? FORWARDED : SIMILAR : groupAt(song, time);
                 if (specialSince != 0 && time >= specialSince) {
                     push(specialGroups, played, weights.window);
                     push(seedPicks, isOfSeed(song, artist, place), weights.window);
@@ -915,11 +1036,16 @@ final class WaveModel {
                 value += weights.forgotten * Math.min(1, ((now - lastPlay[song]) / DAY - weights.forgottenAfter) / weights.forgottenFull);
             } else if (group[song] == NEW) {
                 value -= weights.novelty / Math.sqrt(1 + artistData);
+                if (artist >= 0 && info.first != 0 && artistData >= weights.lovedWeight && artistTaste[artist] >= weights.lovedTaste) {
+                    final double age = Math.max(0, (now - info.first) / DAY);
+                    ofFresh[song] = (float) (weights.fresh * Math.max(0, 1 - age / weights.freshDays));
+                    value += ofFresh[song];
+                }
             }
             value -= weights.caution / Math.sqrt(1 + songSums.weight(song, 1) + weights.cautionArtist * artistData);
             score[song] = value;
             if (group[song] == NEW && info.similar) {
-                group[song] = SIMILAR;
+                group[song] = info.forwarded ? FORWARDED : SIMILAR;
             }
 
             banned[song] = excluded.songs.contains(info.key) || info.artist != null && excluded.artists.contains(info.artist)
@@ -1029,6 +1155,11 @@ final class WaveModel {
         return group[song];
     }
 
+    /** A fresh post of a loved artist: it was helped to come sooner. */
+    boolean isFresh(int song) {
+        return ofFresh[song] > 0;
+    }
+
     /** Must not play now, whatever its score is. */
     boolean isBanned(int song) {
         return banned[song];
@@ -1070,7 +1201,8 @@ final class WaveModel {
             return REASON_SEED;
         }
         if (group[song] != FAMILIAR) {
-            return group[song] == SIMILAR ? REASON_SIMILAR : group[song] == NEW ? REASON_NEW : REASON_FORGOTTEN;
+            return group[song] == SIMILAR ? REASON_SIMILAR : group[song] == FORWARDED ? REASON_FORWARDED
+                : group[song] == FORGOTTEN ? REASON_FORGOTTEN : ofFresh[song] >= weights.reasonMin ? REASON_FRESH : REASON_NEW;
         }
         final int artist = library.songArtist[song];
         final double loved = artist < 0 ? 0 : artistTaste[artist] - weights.placePriorSum / weights.placePrior;

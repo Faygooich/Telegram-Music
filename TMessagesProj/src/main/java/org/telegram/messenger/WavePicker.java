@@ -44,8 +44,8 @@ final class WavePicker {
         if (!model.canForget()) {
             forgotten = 0;
         }
-        final double similar = mode == WaveModel.MODE_UNKNOWN ? weights.similarShare : 0;
-        return new double[]{1 - fresh - forgotten, forgotten, fresh - similar, similar};
+        final double similar = mode == WaveModel.MODE_UNKNOWN ? weights.similarShare : 0, forwarded = mode == WaveModel.MODE_UNKNOWN ? weights.forwardedShare : 0;
+        return new double[]{1 - fresh - forgotten, forgotten, fresh - similar - forwarded, similar, forwarded};
     }
 
     /** A track that stays in the queue before those to be picked. */
@@ -67,7 +67,7 @@ final class WavePicker {
     /** The track to start with: the one that is liked the most for sure. Null when there is nothing to play. */
     WaveModel.Song first() {
         final boolean unknown = mode == WaveModel.MODE_UNKNOWN;
-        final int[] order = unknown ? new int[]{WaveModel.NEW, WaveModel.SIMILAR, WaveModel.FAMILIAR, WaveModel.FORGOTTEN} : new int[]{WaveModel.FAMILIAR, WaveModel.FORGOTTEN, WaveModel.NEW};
+        final int[] order = unknown ? new int[]{WaveModel.NEW, WaveModel.SIMILAR, WaveModel.FORWARDED, WaveModel.FAMILIAR, WaveModel.FORGOTTEN} : new int[]{WaveModel.FAMILIAR, WaveModel.FORGOTTEN, WaveModel.NEW};
         for (int gap : weights.artistGaps) {
             for (int group : order) {
                 final int[] found = best(group, gap, 1, !unknown && group != WaveModel.NEW, ANY);
@@ -135,7 +135,8 @@ final class WavePicker {
 
     /**
      * The group that is the furthest behind its share, of those with something to play; -1 when none has. Familiar and
-     * forgotten songs stand in for each other, so that new ones do not take more than their share.
+     * forgotten songs stand in for each other, so that new ones do not take more than their share, and so do the two kinds
+     * of channels that are not of the user.
      */
     private int lagging(int[][] found) {
         final int size = Math.min(groups.size(), weights.window);
@@ -143,12 +144,8 @@ final class WavePicker {
         for (int i = 0; i < size; i++) {
             count[groups.get(i)]++;
         }
-        final boolean noFamiliar = found[WaveModel.FAMILIAR].length == 0;
-        if (noFamiliar != (found[WaveModel.FORGOTTEN].length == 0)) {
-            final int from = noFamiliar ? WaveModel.FAMILIAR : WaveModel.FORGOTTEN, to = noFamiliar ? WaveModel.FORGOTTEN : WaveModel.FAMILIAR;
-            share[to] += share[from];
-            count[to] += count[from];
-        }
+        standIn(found, share, count, WaveModel.FAMILIAR, WaveModel.FORGOTTEN);
+        standIn(found, share, count, WaveModel.SIMILAR, WaveModel.FORWARDED);
         final boolean afterNew = weights.newApart && mode == WaveModel.MODE_USUAL && size > 0 && groups.get(0) == WaveModel.NEW
             && found[WaveModel.FAMILIAR].length + found[WaveModel.FORGOTTEN].length > 0;
         int result = -1;
@@ -165,6 +162,16 @@ final class WavePicker {
             }
         }
         return result;
+    }
+
+    /** When only one of the two groups has something to play, it takes the share of both. */
+    private static void standIn(int[][] found, double[] share, double[] count, int a, int b) {
+        final boolean nothing = found[a].length == 0;
+        if (nothing != (found[b].length == 0)) {
+            final int from = nothing ? a : b, to = nothing ? b : a;
+            share[to] += share[from];
+            count[to] += count[from];
+        }
     }
 
     /** The best songs of a group that may play now, from the best one. Of equal ones the fresher post goes first. */

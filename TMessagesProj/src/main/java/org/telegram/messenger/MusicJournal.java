@@ -156,6 +156,8 @@ public final class MusicJournal {
         int special;
         /** Of {@link WaveSessions}, 0 outside the wave and in old records. */
         int session;
+        /** {@link MusicJournalTable#NEW_OWN} and others, 0 when the song was not new or that is not known. */
+        int origin;
         MusicSong song;
     }
 
@@ -166,8 +168,14 @@ public final class MusicJournal {
         public int days;
         /** The formulas that are compared: the one in use and the one before it. */
         public final Formula formula = new Formula(WaveWeights.CURRENT.version), previous = new Formula(WaveWeights.PREVIOUS.version);
+        /** What was compared before the formula in use. */
+        public final Formula pastFormula = new Formula(previous.version), pastPrevious = new Formula(previous.version - 1);
+        /** New songs by where they came from, and by the formula. */
+        public final Formula newOwn = new Formula(MusicJournalTable.NEW_OWN), newSimilar = new Formula(MusicJournalTable.NEW_SIMILAR), newForwarded = new Formula(MusicJournalTable.NEW_FORWARDED);
+        public final Formula fresh = new Formula(1), newFormula = new Formula(formula.version), newPrevious = new Formula(previous.version);
     }
 
+    /** Plays of a version of the formula, or of another part of the wave by its number. */
     public static class Formula {
         public final int version;
         public int all, heard, early, liked;
@@ -249,6 +257,12 @@ public final class MusicJournal {
             values.put("formula", pick.formula);
             values.put("session", pick.session);
             values.put("similar", pick.similar);
+            if (pick.origin != 0) {
+                values.put("origin", pick.origin);
+            }
+            if (pick.fresh) {
+                values.put("fresh", 1);
+            }
             if (pick.special != 0) {
                 values.put("special", pick.special);
             }
@@ -552,6 +566,7 @@ public final class MusicJournal {
                     play.special = cursor.getInt(14);
                     play.background = cursor.getInt(15) != 0;
                     play.session = cursor.getInt(16);
+                    play.origin = cursor.getInt(17);
                     plays.add(play);
                 }
             } catch (Exception e) {
@@ -577,18 +592,11 @@ public final class MusicJournal {
                     }
                 }
             }
-            try (Cursor cursor = database.rawQuery(MusicJournalTable.selectFormulas(WaveWeights.CURRENT), null)) {
-                while (cursor.moveToNext()) {
-                    for (Formula formula : new Formula[]{result.formula, result.previous}) {
-                        if (formula.version == cursor.getInt(0)) {
-                            formula.all = cursor.getInt(1);
-                            formula.heard = cursor.getInt(2);
-                            formula.early = cursor.getInt(3);
-                            formula.liked = cursor.getInt(4);
-                        }
-                    }
-                }
-            }
+            readFormulas(database, MusicJournalTable.selectFormulas(false, WaveWeights.CURRENT), result.formula, result.previous);
+            readFormulas(database, MusicJournalTable.selectFormulas(true, WaveWeights.CURRENT), result.pastFormula, result.pastPrevious);
+            readFormulas(database, MusicJournalTable.selectNew(WaveWeights.CURRENT), result.newOwn, result.newSimilar, result.newForwarded);
+            readFormulas(database, MusicJournalTable.selectFresh(WaveWeights.CURRENT), result.fresh);
+            readFormulas(database, MusicJournalTable.selectNewByFormula(WaveWeights.CURRENT), result.newFormula, result.newPrevious);
             try (Cursor cursor = database.rawQuery(MusicJournalTable.selectWaveDays(weekAgo), null)) {
                 if (cursor.moveToNext()) {
                     result.days = cursor.getInt(0);
@@ -596,6 +604,21 @@ public final class MusicJournal {
             }
             return result;
         });
+    }
+
+    private static void readFormulas(SQLiteDatabase database, String query, Formula... formulas) {
+        try (Cursor cursor = database.rawQuery(query, null)) {
+            while (cursor.moveToNext()) {
+                for (Formula formula : formulas) {
+                    if (formula.version == cursor.getInt(0)) {
+                        formula.all = cursor.getInt(1);
+                        formula.heard = cursor.getInt(2);
+                        formula.early = cursor.getInt(3);
+                        formula.liked = cursor.getInt(4);
+                    }
+                }
+            }
+        }
     }
 
     /** Forgets everything the user played. */

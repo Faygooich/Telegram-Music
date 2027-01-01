@@ -8,7 +8,20 @@ final class WaveWeights {
 
     static final WaveWeights CURRENT = new WaveWeights(), PREVIOUS = previous();
 
-    int version = 3;
+    int version = 4;
+
+    /* what version 4 has added */
+
+    /** What part of the unknown music is of channels that posts were forwarded from; without it there are none of them. */
+    double forwardedShare = 0.2;
+    /** Added to a song not heard yet of a loved artist on the day of its first post; goes evenly down to nothing in so many days. */
+    double fresh = 0.3, freshDays = 14;
+    /** An artist is loved from this taste on, when what has happened to the songs weighs at least so much. */
+    double lovedTaste = 0.4, lovedWeight = 1.5;
+    /** Artists are alike more when their posts have the same genres: by this much when all are the same. */
+    double genreLikeness = 0.3;
+    /** A genre of more artists than this says less about each. */
+    double genreArtists = 20;
 
     /* what version 3 has added */
 
@@ -27,11 +40,11 @@ final class WaveWeights {
     /** The formula before this one, to compare them. */
     static WaveWeights previous() {
         final WaveWeights weights = new WaveWeights();
-        weights.version = 2;
-        weights.newApart = false;
-        weights.skipAltered = false;
-        weights.backgroundWeight = 1;
-        weights.nearPostsLikeness = 0;
+        weights.version = 3;
+        weights.forwardedShare = 0;
+        weights.similarShare = 0.5;
+        weights.fresh = 0;
+        weights.genreLikeness = 0;
         return weights;
     }
 
@@ -120,7 +133,7 @@ final class WaveWeights {
     int[] artistGaps = {5, 3, 1, 0};
     int best = 10;
     /** What part of the unknown music is of similar channels. */
-    double similarShare = 0.5;
+    double similarShare = 0.3;
     double randomness = 0.15;
 
     /* asked for by the user: none of these is used in the usual wave */
@@ -144,6 +157,10 @@ final class WaveWeights {
     long similarRefresh = 7 * 24 * 60 * 60 * 1000L;
     /** Between two requests, and the shortest silence after the server refuses. */
     long similarDelay = 3_000, similarPause = 60 * 60 * 1000L;
+    /** How many of the {@link #similarChannels} may be those that posts were forwarded from, and how many of them are looked into. */
+    int forwardedChannels = 10, forwardedTries = 20;
+    /** Every song forwarded from a channel counts as 1, a liked one and one of an own playlist as more; a channel needs at least so much. */
+    double forwardedKept = 3, forwardedMin = 2;
     /** So many first tracks of a channel skipped at once, and it rests. */
     int trialTracks = 3;
     long trialRest = 30 * 24 * 60 * 60 * 1000L;

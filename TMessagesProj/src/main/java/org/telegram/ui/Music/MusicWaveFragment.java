@@ -533,6 +533,10 @@ public class MusicWaveFragment extends MusicFragment {
                 return seed == null ? null : formatString(R.string.MusigramWaveFrom, seed.name);
             case MusicWave.SIMILAR:
                 return formatString(R.string.MusigramWaveSimilar, MusicUi.peerName(track.currentAccount, track.getDialogId()));
+            case MusicWave.FORWARDED:
+                return formatString(R.string.MusigramWaveForwarded, MusicUi.peerName(track.currentAccount, track.getDialogId()));
+            case MusicWave.FRESH_POST:
+                return getString(R.string.MusigramWaveWhyFresh);
             case MusicWave.FRESH:
                 return getString(R.string.MusigramWaveWhyNew);
             case MusicWave.LONG_AGO:

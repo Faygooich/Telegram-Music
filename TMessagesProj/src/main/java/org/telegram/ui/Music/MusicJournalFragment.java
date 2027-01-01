@@ -191,9 +191,22 @@ public class MusicJournalFragment extends MusicFragment {
         if (wave < ENOUGH || metrics.all[0] < ENOUGH) {
             text.append("\n\n").append(getString(R.string.MusigramWaveMetricsFew));
         }
+        text.append("\n\n").append(getString(R.string.MusigramNewMusic));
+        addNew(text, getString(R.string.MusigramNewOwn), metrics.newOwn);
+        addNew(text, getString(R.string.MusigramNewSimilar), metrics.newSimilar);
+        addNew(text, getString(R.string.MusigramNewForwarded), metrics.newForwarded);
+        addNew(text, getString(R.string.MusigramNewFresh), metrics.fresh);
+        text.append("\n\n").append(getString(R.string.MusigramNewAll));
+        addNew(text, formatString(R.string.MusigramFormulaNow, metrics.newFormula.version), metrics.newFormula);
+        addNew(text, formatString(R.string.MusigramFormulaBefore, metrics.newPrevious.version), metrics.newPrevious);
         text.append("\n\n").append(getString(R.string.MusigramFormulas));
         addFormula(text, R.string.MusigramFormulaNow, metrics.formula);
         addFormula(text, R.string.MusigramFormulaBefore, metrics.previous);
+        if (metrics.pastFormula.all + metrics.pastPrevious.all > 0) {
+            text.append("\n\n").append(formatString(R.string.MusigramFormulasPast, metrics.formula.version));
+            addFormula(text, R.string.MusigramFormulaNow, metrics.pastFormula);
+            addFormula(text, R.string.MusigramFormulaBefore, metrics.pastPrevious);
+        }
         new AlertDialog.Builder(context)
             .setTitle(getString(R.string.MusigramWaveMetrics))
             .setMessage(text)
@@ -202,14 +215,23 @@ public class MusicJournalFragment extends MusicFragment {
     }
 
     private static void addFormula(StringBuilder text, int title, MusicJournal.Formula formula) {
-        final String name = formatString(title, formula.version);
+        addPart(text, formatString(title, formula.version), formula, true);
+    }
+
+    private static void addNew(StringBuilder text, String name, MusicJournal.Formula part) {
+        addPart(text, name, part, false);
+    }
+
+    private static void addPart(StringBuilder text, String name, MusicJournal.Formula formula, boolean likes) {
         text.append("\n\n");
         if (formula.all == 0) {
             text.append(name).append(": ").append(getString(R.string.MusigramFormulaFew));
             return;
         }
         text.append(formatString(R.string.MusigramWaveMetricsLine, name, formatPluralString("MusigramTracks", formula.all), Math.round(formula.heard * 100f / formula.all), Math.round(formula.early * 100f / formula.all)));
-        text.append(", ").append(formatString(R.string.MusigramWaveMetricsLikes, Math.round(formula.liked * 100f / formula.all)));
+        if (likes) {
+            text.append(", ").append(formatString(R.string.MusigramWaveMetricsLikes, Math.round(formula.liked * 100f / formula.all)));
+        }
         if (formula.all < ENOUGH) {
             text.append(" (").append(getString(R.string.MusigramFormulaFew)).append(")");
         }

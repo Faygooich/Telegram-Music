@@ -303,7 +303,9 @@
     <string name="MusigramWaveSeek">Время трека</string>
     <string name="MusigramWaveNothing">Пока нечего играть. Попробуй другой режим</string>
     <string name="MusigramWaveSimilar">Похожий канал: %1$s</string>
+    <string name="MusigramWaveForwarded">Из пересылок: %1$s</string>
     <string name="MusigramWaveWhyNew">Новое для тебя</string>
+    <string name="MusigramWaveWhyFresh">Свежий пост любимого артиста</string>
     <string name="MusigramWaveWhyForgotten">Давно не слушали</string>
     <string name="MusigramWaveWhyArtist">Ты любишь этого артиста</string>
     <string name="MusigramWaveWhySession">Подходит к тому, что играет</string>
@@ -334,6 +336,13 @@
     <string name="MusigramSkipSilence">Без тишины по краям</string>
     <string name="MusigramSkipSilenceInfo">Тишина в начале и в конце трека пропускается. Она находится, пока трек играет, поэтому работает со второго раза.</string>
     <string name="MusigramFormulas">Две формулы волны. Каждая пятая сессия идёт по прошлой.</string>
+    <string name="MusigramFormulasPast">Раньше, до формулы %1$d:</string>
+    <string name="MusigramNewMusic">Новая музыка</string>
+    <string name="MusigramNewOwn">Из своих каналов</string>
+    <string name="MusigramNewSimilar">Из похожих</string>
+    <string name="MusigramNewForwarded">Из пересылок</string>
+    <string name="MusigramNewFresh">Свежие посты любимых</string>
+    <string name="MusigramNewAll">Всё новое по двум формулам</string>
     <string name="MusigramFormulaNow">Новая (%1$d)</string>
     <string name="MusigramFormulaBefore">Прошлая (%1$d)</string>
     <string name="MusigramFormulaFew">мало данных</string>

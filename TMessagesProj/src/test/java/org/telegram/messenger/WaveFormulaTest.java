@@ -17,15 +17,25 @@ public class WaveFormulaTest {
 
     private static final long HOUR = 3600_000L, DAY = 24 * HOUR, LENGTH = 200_000;
     private static final long NOW = 20_000 * DAY + 20 * HOUR;
-    private static final WaveWeights NOW_WEIGHTS = WaveWeights.CURRENT, BEFORE = WaveWeights.previous();
+    private static final WaveWeights NOW_WEIGHTS = WaveWeights.CURRENT, BEFORE = version2();
+
+    static WaveWeights version2() {
+        final WaveWeights weights = WaveWeights.previous();
+        weights.version = 2;
+        weights.newApart = false;
+        weights.skipAltered = false;
+        weights.backgroundWeight = 1;
+        weights.nearPostsLikeness = 0;
+        return weights;
+    }
 
     private final ArrayList<WaveModel.Song> songs = new ArrayList<>();
     private final ArrayList<WaveModel.Event> events = new ArrayList<>();
 
     @Test
     public void versions() {
-        assertEquals(3, NOW_WEIGHTS.version);
-        assertEquals(2, BEFORE.version);
+        assertEquals(4, WaveWeights.CURRENT.version);
+        assertEquals(3, WaveWeights.PREVIOUS.version);
     }
 
     /* a new song between two familiar ones */
