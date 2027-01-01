@@ -1,14 +1,16 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="Musigram" width="100%">
+  <img src="docs/banner.en.svg" alt="Musigram" width="100%">
 </p>
 
 <p align="center">
   <a href="README.md">Русский</a> · <b>English</b>
 </p>
 
+<h3 align="center">An Android player that turns your Telegram into a music service</h3>
+
 <p align="center">
-  <b>An Android player for the music in your Telegram:</b><br>
-  channels, playlists, your profile and the files on your phone in one place.
+  An endless wave tuned to your taste, one search across Telegram,<br>
+  and all your music: channels, playlists, your profile and the files on your phone.
 </p>
 
 <p align="center">
@@ -20,24 +22,72 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Faygooich/Telegram-Music/releases"><b>⬇ Download the APK</b></a>
+  <a href="https://github.com/Faygooich/Telegram-Music/releases"><b>⬇ Download the APK</b></a> ·
+  <a href="#-my-wave">My Wave</a> ·
+  <a href="#-search">Search</a> ·
+  <a href="#-everything-else">Everything else</a> ·
+  <a href="#install">Install</a>
 </p>
 
-> [!NOTE]
-> Musigram is an unofficial app. It uses the Telegram API and is part of the Telegram ecosystem, but is not affiliated with the Telegram team.
+<p align="center"><sub>The app speaks English and Russian; the recordings show the Russian version.</sub></p>
+
+## 🌊 My Wave
+
+**One tap, and the music never ends.** The wave learns your taste from what you finish, skip and like. The picking happens right on your phone: Musigram has no server of its own.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Home screen, player and settings of Musigram" width="100%">
+  <img src="docs/wave.webp" alt="My Wave: four modes, the start, a like and a dislike in the standard dark theme and a custom one" width="100%">
 </p>
 
-The app speaks English and Russian; the screenshots show the Russian version.
+| Mode | What plays |
+|---|---|
+| **Classic** (Классика) | Favorites, forgotten tracks and a little new music |
+| **Favorite** (Любимое) | What you surely like |
+| **Forgotten** (Забытое) | What hasn't played for a while |
+| **Unknown** (Незнакомое) | New to you, from your channels and similar ones |
 
-## Features
+- ❤️ **Reacts at once.** A like, a skip or a dislike changes what comes next. A dislike can be undone.
+- 💬 **Explains itself.** A line under the track says why it plays: you love this artist, you haven't heard it for a while, you usually listen at this hour.
+- 🎯 **A wave from anything:** a track, an artist, a channel or a playlist.
+- 🎚 **No sudden jumps.** The wave measures the energy of tracks and tries to put similar ones side by side.
+- ✈️ **Plays offline** from your downloads and a small reserve it prepares itself.
+- 🙈 **Don't count** what you play for someone else, and **shake it up** when it gets repetitive.
+
+## 🔎 Search
+
+<table>
+<tr>
+<td width="44%"><img src="docs/search.webp" alt="Search: a query, the results and playing a found track" width="100%"></td>
+<td>
+
+### One query looks everywhere
+
+**🎧 Your music**<br>
+Channels, friends, playlists and files. Results appear as you type.
+
+**🌍 All of Telegram**<br>
+Your chats and public channels.
+
+**🤖 Catalogues of music bots**<br>
+Musigram asks the bots itself, for example <a href="https://t.me/vkmusic_bot">@vkmusic_bot</a>. You don't have to open or message them.
+
+**▶️ And play right away**<br>
+Tap a track and it plays. Like it, download it or add it to a playlist.
+
+</td>
+</tr>
+</table>
+
+## ✨ Everything else
+
+<p align="center">
+  <img src="docs/screens.webp" alt="A player tinted by the cover, liked tracks, the equalizer and the diary" width="100%">
+</p>
 
 **Listen**
 - 🎧 All your music in one list: channels, friends, your own playlists and files on the phone. Tap a cover to start playing.
 - 🔀 Shuffle a whole folder. Copies of a song from different channels count as one.
-- 🌊 Crossfade from 1 to 12 seconds.
+- 🌊 Crossfade from 1 to 12 seconds, and silence at the edges of tracks is skipped.
 - 🎚 8-band equalizer with presets, and even loudness across tracks.
 - 🎤 Lyrics in the player: line by line from LRCLIB, or from the tags of the file.
 - 👆 Swipe the player to switch tracks; hold next or previous to speed the music up or slow it down.
@@ -49,14 +99,33 @@ The app speaks English and Russian; the screenshots show the Russian version.
 - ⬇️ Download a whole playlist, album or artist and play it offline.
 - 🗂 Your own sections on the home screen, made of any channels, playlists and friends.
 - 📌 Pin what matters, hide the rest.
-- 🔎 Search your own music and all of Telegram.
-
-**Customize**
-- 🎨 Telegram themes and accents, your own `.attheme` files, cover shapes, a player tinted by the cover.
 - 📔 A listening diary, stored only on the phone.
 - 💾 A clear storage screen: how much playlists, music and covers take up.
 
+## 🎨 Make it yours
+
+<table>
+<tr>
+<td>
+
+### Your Telegram themes
+
+- Night, Day and the other Telegram themes, with accents to choose from.
+- Your own `.attheme` files.
+- The wave, the glass and the buttons change color with the theme.
+- A player tinted by the cover.
+- Cover shapes and the look of the wave: bright, pale or none.
+
+</td>
+<td width="44%"><img src="docs/themes.webp" alt="Switching between a custom, the night and the day theme" width="100%"></td>
+</tr>
+</table>
+
 ## Install
+
+> [!NOTE]
+> Musigram is an unofficial app. It uses the Telegram API and is part of the Telegram ecosystem, but is not affiliated with the Telegram team.
+
 
 1. Download `Musigram-*.apk` from [Releases](https://github.com/Faygooich/Telegram-Music/releases). You need an arm64 phone with Android 6.0 or newer.
 2. Open the file and allow installing from this source.

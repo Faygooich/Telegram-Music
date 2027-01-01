@@ -1,32 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-label="Musigram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" role="img" aria-label="Musigram">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1B2430"/><stop offset="1" stop-color="#10161E"/></linearGradient>
-    <radialGradient id="glow" cx=".2" cy=".5" r=".55"><stop offset="0" stop-color="#FF4A33" stop-opacity=".38"/><stop offset="1" stop-color="#FF4A33" stop-opacity="0"/></radialGradient>
-    <clipPath id="icon"><rect width="1932" height="1932" rx="430"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8502F"/><stop offset="1" stop-color="#B92D35"/></linearGradient>
+    <clipPath id="card"><rect width="1280" height="420" rx="28"/></clipPath>
+    <clipPath id="icon"><rect width="1932" height="1932" rx="966"/></clipPath>
   </defs>
-  <rect width="1280" height="360" rx="28" fill="url(#bg)"/>
-  <rect width="1280" height="360" rx="28" fill="url(#glow)"/>
-  <g transform="translate(110 85) scale(.0983)" clip-path="url(#icon)">
-    <path fill="#FF4A33" d="M0,0H1932V1932H0Z"/>
-    <path fill="#FFFFFF" d="M690,474L1542,769C1590,786 1620,826 1620,872C1620,906 1603,938 1574,962L876,1529C852,1548 825,1558 797,1558C742,1558 696,1520 686,1466C684,1456 683,1446 683,1436C683,1350 745,1292 826,1234C953,1143 1122,1055 1274,939C1289,928 1297,914 1297,901C1297,883 1283,871 1264,871C1257,871 1250,872 1242,875C1092,934 968,1004 810,1053C785,1061 760,1065 736,1065C658,1065 606,1020 593,943L535,611C533,603 533,595 533,587C533,518 583,466 647,466C661,466 676,469 690,474Z"/>
-  </g>
-  <g font-family="Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-    <text x="350" y="178" font-size="88" font-weight="700" fill="#FFFFFF">Musigram</text>
-    <text x="354" y="232" font-size="30" fill="#A9B6C4">Никаких чатов. Только музыка</text>
-  </g>
-  <g fill="#FF4A33">
-    <rect x="880" y="160" width="12" height="40" rx="6" opacity="0.48"><animate attributeName="height" values="40;18;46;28;40" dur="1.3s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="160;171;157;166;160" dur="1.3s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="904" y="138" width="12" height="84" rx="6" opacity="0.63"><animate attributeName="height" values="84;37.8;96.6;58.8;84" dur="0.9s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="138;161.1;131.7;150.6;138" dur="0.9s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="928" y="115" width="12" height="130" rx="6" opacity="0.78"><animate attributeName="height" values="130;58.5;149.5;91;130" dur="1.1s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="115;150.75;105.25;134.5;115" dur="1.1s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="952" y="145" width="12" height="70" rx="6" opacity="0.58"><animate attributeName="height" values="70;31.5;80.5;49;70" dur="1.5s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="145;164.25;139.75;155.5;145" dur="1.5s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="976" y="96" width="12" height="168" rx="6" opacity="0.91"><animate attributeName="height" values="168;75.6;193.2;117.6;168" dur="0.8s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="96;142.2;83.4;121.2;96" dur="0.8s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="1000" y="124" width="12" height="112" rx="6" opacity="0.72"><animate attributeName="height" values="112;50.4;128.8;78.4;112" dur="1.2s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="124;154.8;115.6;140.8;124" dur="1.2s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="1024" y="82" width="12" height="196" rx="6" opacity="1.00"><animate attributeName="height" values="196;88.2;210;137.2;196" dur="1.0s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="82;135.9;75;111.4;82" dur="1.0s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="1048" y="110" width="12" height="140" rx="6" opacity="0.81"><animate attributeName="height" values="140;63;161;98;140" dur="1.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="110;148.5;99.5;131;110" dur="1.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="1072" y="136" width="12" height="88" rx="6" opacity="0.64"><animate attributeName="height" values="88;39.6;101.2;61.6;88" dur="0.95s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="136;160.2;129.4;149.2;136" dur="0.95s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="1096" y="102" width="12" height="156" rx="6" opacity="0.87"><animate attributeName="height" values="156;70.2;179.4;109.2;156" dur="1.25s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="102;144.9;90.3;125.4;102" dur="1.25s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="1120" y="150" width="12" height="60" rx="6" opacity="0.55"><animate attributeName="height" values="60;27;69;42;60" dur="0.85s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="150;166.5;145.5;159;150" dur="0.85s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="1144" y="128" width="12" height="104" rx="6" opacity="0.69"><animate attributeName="height" values="104;46.8;119.6;72.8;104" dur="1.15s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="128;156.6;120.2;143.6;128" dur="1.15s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
-    <rect x="1168" y="162" width="12" height="36" rx="6" opacity="0.47"><animate attributeName="height" values="36;16.2;41.4;25.2;36" dur="1.35s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/><animate attributeName="y" values="162;171.9;159.3;167.4;162" dur="1.35s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/></rect>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="420" fill="url(#sky)"/>
+    <path d="M0 246q120 -50 240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0V420H0Z" fill="#FFFFFF" opacity=".10"><animateTransform attributeName="transform" type="translate" from="0 0" to="-480 0" dur="13s" repeatCount="indefinite"/></path>
+    <path d="M0 268q100 -44 200 0t200 0t200 0t200 0t200 0t200 0t200 0t200 0t200 0t200 0t200 0V420H0Z" fill="#FFFFFF" opacity=".12"><animateTransform attributeName="transform" type="translate" from="0 0" to="-400 0" dur="10s" repeatCount="indefinite"/></path>
+    <g>
+      <animateTransform attributeName="transform" type="translate" values="0 0;0 -12;0 0;0 9;0 0" dur="6s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/>
+      <circle cx="1010" cy="185" r="134" fill="#FFFFFF" opacity=".2"/>
+      <circle cx="1010" cy="185" r="116" fill="#FFFFFF"/>
+      <path transform="translate(903 78) scale(.1108)" fill="#E23A22" d="M690,474L1542,769C1590,786 1620,826 1620,872C1620,906 1603,938 1574,962L876,1529C852,1548 825,1558 797,1558C742,1558 696,1520 686,1466C684,1456 683,1446 683,1436C683,1350 745,1292 826,1234C953,1143 1122,1055 1274,939C1289,928 1297,914 1297,901C1297,883 1283,871 1264,871C1257,871 1250,872 1242,875C1092,934 968,1004 810,1053C785,1061 760,1065 736,1065C658,1065 606,1020 593,943L535,611C533,603 533,595 533,587C533,518 583,466 647,466C661,466 676,469 690,474Z"/>
+    </g>
+    <path d="M0 298q120 -64 240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0V420H0Z" fill="#8E1F38" opacity=".88"><animateTransform attributeName="transform" type="translate" from="0 0" to="-480 0" dur="9s" repeatCount="indefinite"/></path>
+    <path d="M0 334q80 -46 160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0V420H0Z" fill="#6E1630" opacity="1"><animateTransform attributeName="transform" type="translate" from="0 0" to="-320 0" dur="8s" repeatCount="indefinite"/></path>
+    <path d="M0 376q140 -40 280 0t280 0t280 0t280 0t280 0t280 0t280 0t280 0t280 0V420H0Z" fill="#4C0F26" opacity="1"><animateTransform attributeName="transform" type="translate" from="0 0" to="-560 0" dur="14s" repeatCount="indefinite"/></path>
+    <g font-family="Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif" fill="#FFFFFF">
+      <text x="84" y="142" font-size="104" font-weight="700">Musigram</text>
+      <text x="90" y="194" font-size="34" opacity=".92">Никаких чатов. Только музыка</text>
+    </g>
   </g>
 </svg>

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" role="img" aria-label="Musigram">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8502F"/><stop offset="1" stop-color="#B92D35"/></linearGradient>
+    <clipPath id="card"><rect width="1280" height="420" rx="28"/></clipPath>
+    <clipPath id="icon"><rect width="1932" height="1932" rx="966"/></clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="420" fill="url(#sky)"/>
+    <path d="M0 246q120 -50 240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0V420H0Z" fill="#FFFFFF" opacity=".10"><animateTransform attributeName="transform" type="translate" from="0 0" to="-480 0" dur="13s" repeatCount="indefinite"/></path>
+    <path d="M0 268q100 -44 200 0t200 0t200 0t200 0t200 0t200 0t200 0t200 0t200 0t200 0t200 0V420H0Z" fill="#FFFFFF" opacity=".12"><animateTransform attributeName="transform" type="translate" from="0 0" to="-400 0" dur="10s" repeatCount="indefinite"/></path>
+    <g>
+      <animateTransform attributeName="transform" type="translate" values="0 0;0 -12;0 0;0 9;0 0" dur="6s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/>
+      <circle cx="1010" cy="185" r="134" fill="#FFFFFF" opacity=".2"/>
+      <circle cx="1010" cy="185" r="116" fill="#FFFFFF"/>
+      <path transform="translate(903 78) scale(.1108)" fill="#E23A22" d="M690,474L1542,769C1590,786 1620,826 1620,872C1620,906 1603,938 1574,962L876,1529C852,1548 825,1558 797,1558C742,1558 696,1520 686,1466C684,1456 683,1446 683,1436C683,1350 745,1292 826,1234C953,1143 1122,1055 1274,939C1289,928 1297,914 1297,901C1297,883 1283,871 1264,871C1257,871 1250,872 1242,875C1092,934 968,1004 810,1053C785,1061 760,1065 736,1065C658,1065 606,1020 593,943L535,611C533,603 533,595 533,587C533,518 583,466 647,466C661,466 676,469 690,474Z"/>
+    </g>
+    <path d="M0 298q120 -64 240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0t240 0V420H0Z" fill="#8E1F38" opacity=".88"><animateTransform attributeName="transform" type="translate" from="0 0" to="-480 0" dur="9s" repeatCount="indefinite"/></path>
+    <path d="M0 334q80 -46 160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0t160 0V420H0Z" fill="#6E1630" opacity="1"><animateTransform attributeName="transform" type="translate" from="0 0" to="-320 0" dur="8s" repeatCount="indefinite"/></path>
+    <path d="M0 376q140 -40 280 0t280 0t280 0t280 0t280 0t280 0t280 0t280 0t280 0V420H0Z" fill="#4C0F26" opacity="1"><animateTransform attributeName="transform" type="translate" from="0 0" to="-560 0" dur="14s" repeatCount="indefinite"/></path>
+    <g font-family="Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif" fill="#FFFFFF">
+      <text x="84" y="142" font-size="104" font-weight="700">Musigram</text>
+      <text x="90" y="194" font-size="34" opacity=".92">No chats. Just music</text>
+    </g>
+  </g>
+</svg>
