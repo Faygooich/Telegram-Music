@@ -70,7 +70,7 @@
     <string name="MusigramLogoutConfirm">Выйти из аккаунта в Musigram? В других приложениях Telegram ты останешься. Дневник прослушиваний останется на телефоне: стереть его можно в самом дневнике.</string>
     <string name="MusigramProfileInfo">%1$s в профиле</string>
     <string name="MusigramLikedAbout">Треки из статуса твоего профиля. В Telegram это «Ваш плейлист»</string>
-    <string name="MusigramAbout">Неофициальное приложение, использует Telegram API. Поиск обращается и к музыкальным ботам Telegram, например @vkmusic_bot</string>
+    <string name="MusigramAbout">Неофициальное приложение, использует Telegram API. Поиск и волна от трека или артиста обращаются и к музыкальным ботам Telegram, например @vkmusic_bot</string>
     <string name="MusigramPlayingFrom">Играет из</string>
     <string name="MusigramQueueSource">Очередь</string>
     <string name="MusigramUpNext">Дальше в очереди</string>

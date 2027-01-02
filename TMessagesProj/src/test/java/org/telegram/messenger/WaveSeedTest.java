@@ -80,6 +80,65 @@ public class WaveSeedTest {
         }
     }
 
+    /** The user has one song of the artist, the others were found: the artist plays on, and other music does not come in. */
+    @Test
+    public void foundSongsKeepArtistPlaying() {
+        for (int i = 0; i < 40; i++) {
+            song("b" + i, "b" + i, 3);
+        }
+        song("own", "a", 1);
+        for (int i = 0; i < 20; i++) {
+            songs.add(new WaveModel.Song("found" + i, "a", new long[0], new int[0], 0, true));
+            songs.add(new WaveModel.Song("near" + i, "n" + i, new long[]{100 + i % 2}, new int[]{i}, 0, true));
+        }
+        songs.add(new WaveModel.Song("post", "a", new long[]{100, 101}, new int[]{10, 10}, 0, true));
+        seed = new WaveModel.Seed(MusicJournalTable.FROM_ARTIST, null, "a", 0, 0, NOW);
+        for (int mode = WaveModel.MODE_USUAL; mode <= WaveModel.MODE_UNKNOWN; mode++) {
+            int own = 0;
+            for (WaveModel.Song song : new WavePicker(model(NOW), mode, new Random(mode), WaveEnergy.NONE, WEIGHTS.seedFound).next(12)) {
+                own += song.artist.equals("a") ? 1 : 0;
+                assertFalse("mode " + mode, song.artist.startsWith("b"));
+            }
+            assertEquals("mode " + mode, 4, own);
+        }
+    }
+
+    /** Few songs are like the seed: the artist comes again before anything else does. */
+    @Test
+    public void artistIsBetterThanOtherMusic() {
+        for (int i = 0; i < 10; i++) {
+            song("a" + i, "a", 1);
+            song("b" + i, "b" + i, 3);
+        }
+        seed = new WaveModel.Seed(MusicJournalTable.FROM_ARTIST, null, "a", 0, 0, NOW);
+        for (WaveModel.Song song : new WavePicker(model(NOW), WaveModel.MODE_USUAL, new Random(1)).next(10)) {
+            assertEquals("a", song.artist);
+        }
+    }
+
+    /** Artists of two common channels are close, those of a huge one are not: they wait, even when they are liked. */
+    @Test
+    public void distantMusicWaits() {
+        song("seed", "a", 1);
+        songs.add(new WaveModel.Song("seed2", "a", new long[]{2, 9}, new int[]{0, 0}, 0));
+        for (int i = 0; i < 10; i++) {
+            songs.add(new WaveModel.Song("near" + i, "n" + i, new long[]{1, 2}, new int[]{i * 1000, i * 1000}, 0));
+        }
+        for (int i = 0; i < 300; i++) {
+            song("far" + i, "f" + i, 9);
+            if (i < 50) {
+                events.add(new WaveModel.Event(WaveModel.LIKE, "far" + i, "f" + i, 9, 0));
+            }
+            song("x" + i, "x" + i, 20 + i % 30);
+        }
+        seed = new WaveModel.Seed(MusicJournalTable.FROM_TRACK, "seed", "a", 1, 0, NOW);
+        final WavePicker picker = new WavePicker(model(NOW), WaveModel.MODE_USUAL, new Random(1));
+        picker.keep("seed");
+        for (WaveModel.Song song : picker.next(9)) {
+            assertTrue(song.artist, song.artist.startsWith("n") || song.artist.equals("a"));
+        }
+    }
+
     /** Nothing is like the seed: the music does not stop. */
     @Test
     public void unknownSeedStillPlays() {

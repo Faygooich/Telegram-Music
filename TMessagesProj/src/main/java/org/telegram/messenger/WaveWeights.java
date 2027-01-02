@@ -155,6 +155,15 @@ final class WaveWeights {
 
     /** What part of the wave from an artist or from a place is of that very artist or place. */
     double seedArtistShare = 1 / 3., seedPlaceShare = 0.5;
+    /** What being like the seed adds to the score, for the likeness of 1. */
+    double seedCloseness = 1.5;
+    /** When so many artists are close to the seed, what is less like it than this part of the last of them counts as other music. */
+    int seedArtists = 8;
+    double seedFar = 0.5;
+    /** What part of the usual wave from a track or an artist is of music found for it in Telegram. */
+    double seedFound = 0.5;
+    /** Channels to look into for music next to the seed, and how many posts with music on each side. */
+    int aroundChannels = 8, aroundPosts = 10;
     /** Forgotten ones in the usual mode after the wave was shaken, and how many tracks that lasts. */
     double shakenShare = 0.5;
     int shakenTracks = 16;

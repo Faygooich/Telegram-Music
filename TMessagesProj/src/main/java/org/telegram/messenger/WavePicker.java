@@ -143,8 +143,7 @@ final class WavePicker {
         if (!model.hasSeed()) {
             return next(weights.artistGaps, ANY);
         }
-        // other music comes only when there is nothing like the seed
-        final int[] sides = wantsSeed() ? new int[]{WaveModel.OWN, WaveModel.RELATED, WaveModel.OTHER} : new int[]{WaveModel.RELATED, WaveModel.OTHER, WaveModel.OWN};
+        final int[] sides = wantsSeed() ? new int[]{WaveModel.OWN, WaveModel.RELATED} : new int[]{WaveModel.RELATED, WaveModel.OWN};
 
         final int[] last = {weights.artistGaps[weights.artistGaps.length - 1]};
         final int[] gaps = Arrays.copyOf(weights.artistGaps, weights.artistGaps.length - 1);
@@ -154,7 +153,9 @@ final class WavePicker {
                 return song;
             }
         }
-        return next(last, ANY);
+        // other music comes only when there is nothing like the seed: the same artist once more is better
+        final WaveModel.Song close = next(last, WaveModel.OWN | WaveModel.RELATED);
+        return close != null ? close : next(weights.artistGaps, ANY);
     }
 
     private boolean wantsSeed() {

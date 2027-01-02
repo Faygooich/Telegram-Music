@@ -657,6 +657,8 @@ final class WaveModel {
     private final double[] taste, score;
     /** Parts of the score, and how much a song is like the seed. */
     private final float[] ofSession, ofHours, ofSeed, ofFresh;
+    /** From this likeness to the seed on a song is {@link #RELATED}. */
+    private double related;
     private final int[] group;
     private final double[] artistTaste;
 
@@ -1033,6 +1035,7 @@ final class WaveModel {
             double value = taste[song];
             value += fits;
             value += atThisTime;
+            value += weights.seedCloseness * ofSeed[song];
             value -= weights.fatigue * (1 - Math.exp(-tired[song] / weights.fatigueScale));
             if (group[song] == FORGOTTEN) {
                 value += weights.forgotten * Math.min(1, ((now - lastPlay[song]) / DAY - weights.forgottenAfter) / weights.forgottenFull);
@@ -1057,6 +1060,22 @@ final class WaveModel {
                 || weights.skipAltered && info.altered && !chosen[song]
                 || isOnlyIn(info.places, excluded.places);
         }
+        related = seed == null ? 0 : relatedFrom(artists);
+    }
+
+    /** How much a song has to be like the seed: when there are enough artists close to it, distant ones are not wanted. */
+    private double relatedFrom(int artists) {
+        final double[] closest = new double[artists];
+        for (int song = 0; song < taste.length; song++) {
+            final int artist = library.songArtist[song];
+            if (artist >= 0 && artist != seedArtist && !banned[song] && !isOfSeed(song, artist, -1)) {
+                closest[artist] = Math.max(closest[artist], ofSeed[song]);
+            }
+        }
+        Arrays.sort(closest);
+        // less than this is a likeness of artists that says nothing
+        final double least = weights.likeArtists * weights.minLikeness;
+        return artists < weights.seedArtists ? least : Math.max(least, weights.seedFar * closest[artists - weights.seedArtists]);
     }
 
     private static boolean isOnlyIn(long[] places, Set<Long> excluded) {
@@ -1173,8 +1192,7 @@ final class WaveModel {
 
     /** {@link #OWN}, {@link #RELATED} or {@link #OTHER}. */
     int side(int song) {
-        // less than this is a likeness of artists that says nothing
-        return isOfSeed(song, library.songArtist[song], -1) ? OWN : ofSeed[song] >= weights.likeArtists * weights.minLikeness ? RELATED : OTHER;
+        return isOfSeed(song, library.songArtist[song], -1) ? OWN : ofSeed[song] >= related ? RELATED : OTHER;
     }
 
     /** What part of the wave should be of the seed itself. */

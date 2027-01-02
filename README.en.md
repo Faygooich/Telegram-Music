@@ -151,7 +151,7 @@ apksigner verify --print-certs Musigram-*.apk
 
 - Musigram has no server of its own: login and music go directly through Telegram.
 - Your login data stays on the phone and is kept out of cloud backups.
-- Searching all of Telegram also sends the query to music bots such as [@vkmusic_bot](https://t.me/vkmusic_bot): they see the text of the query and, like any inline bot, your profile.
+- Searching all of Telegram also sends the query to music bots such as [@vkmusic_bot](https://t.me/vkmusic_bot): they see the text of the query and, like any inline bot, your profile. The wave from a track or an artist sends them the name of the artist in the same way.
 - The listening diary is never sent anywhere.
 - When you open lyrics, the artist and title are sent to [lrclib.net](https://lrclib.net), and nothing else.
 - Every few hours the app asks GitHub for the list of releases, to tell you about a new version. No account data is sent.

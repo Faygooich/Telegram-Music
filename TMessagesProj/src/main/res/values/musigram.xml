@@ -70,7 +70,7 @@
     <string name="MusigramLogoutConfirm">Log out of this account in Musigram? Other Telegram apps stay signed in. The diary stays on the phone: you can clear it in the diary itself.</string>
     <string name="MusigramProfileInfo">%1$s in the profile</string>
     <string name="MusigramLikedAbout">Tracks from the status of your profile. In Telegram this is “Your playlist”</string>
-    <string name="MusigramAbout">Unofficial app, uses the Telegram API. The search also asks music bots of Telegram, such as @vkmusic_bot</string>
+    <string name="MusigramAbout">Unofficial app, uses the Telegram API. Search and the wave from a track or an artist also ask music bots of Telegram, such as @vkmusic_bot</string>
     <string name="MusigramPlayingFrom">Playing from</string>
     <string name="MusigramQueueSource">Queue</string>
     <string name="MusigramUpNext">Up next</string>
