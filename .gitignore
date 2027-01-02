@@ -25,7 +25,4 @@ TMessagesProj/jni/ffmpeg/build_android
 .env.*
 *.apk
 *.aab
-.claude/
-CLAUDE.md
-CLAUDE.local.md
 AGENTS.md
